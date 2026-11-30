@@ -189,3 +189,26 @@ d_n ：配置里的最大喷嘴直径（nozzle_diameter 取最大值；为 0 时
 2. 导出 G-code，统计每层内墙的坐标（X 或 Y 的极值）；
 3. 相邻层内墙应整体相差 0.5w（half）或 1.0w（wide）（线宽被夹紧时，按夹紧后的实际线宽换算）；
 4. 外墙外表面在各层应保持同一条线（不凸出/不凹陷）。
+
+
+## 6. 交错圈的选择（保留原本外墙）
+
+v1.3.2 起，交替线宽不再固定落在最外圈，而由两个配置项决定：
+
+- `brick_wall_keep_outer`（默认 true）：是否保留最外若干圈外墙的原始线宽；
+- `brick_wall_keep_layers`（默认 1）：保留几圈。
+
+令 `keep = keep_outer ? keep_layers : 0`：
+
+- `keep == 0`：交替圈就是第 0 圈（最外圈），沿用 v1.3.1 的做法——改 `ext_perimeter_flow` 宽度，
+  外侧面保持不动，内部整体横移半个线宽差；
+- `keep > 0`：第 `keep` 圈（0 基）承担交替线宽，前 `keep` 圈完全按原参数生成。实现上：
+
+  - **Classic**：该圈生成时 inset 距离加 `(w_brick - w_nominal)/2`（外侧面不动），
+    `traverse_loops` 对该 `depth` 的环使用 `brick_flow`（宽度 `w_brick`）与对应 `mm3_per_mm`；
+  - **Arachne**：两段生成——先按原参数生成外侧 `keep` 圈（`ext_perimeter_spacing` / `perimeter_spacing`），
+    取其 `getInnerContour()` 作为新的边界，再用砖砌线宽作为第一圈、`perimeter_spacing` 作为其余圈生成剩余墙，
+    `inset_idx` 整体加上 `keep`。
+
+`w_brick = clamp(nominal_width * factor)`，`factor` 按层奇偶取 0.5 / 1.0（half）或 0.5 / 1.5（wide），
+并受 `max(w, h*1.25)` 与 `min(w, nozzle*2.4)` 两道保护限制。
