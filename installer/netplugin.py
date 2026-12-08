@@ -291,6 +291,42 @@ def ensure_network_plugin(app_dir: Path, data_root: Path | None = None, log=_noo
     return "no-source"
 
 
+def ensure_production_environment(data_root: Path | None = None, log=_noop) -> str:
+    """Point the app at Bambu's production services.
+
+    Internal-testing builds default ``iot_environment`` to "2" (PRE, see
+    ``AppConfig.cpp``: public builds default to "3").  With "2" the app talks to
+    ``api-pre.bambulab.net`` and opens the international sign-in page, so a normal
+    mainland-China account cannot log in and the WeChat / phone-number login
+    options never appear.  Setting it to "3" switches everything to production.
+    """
+    data_root = Path(data_root) if data_root else Path(os.environ.get("APPDATA", ""))
+    conf = data_root / DATA_DIR_NAME / "BambuStudio.conf"
+    if not conf.exists():
+        return "missing"
+    raw = conf.read_text(encoding="utf-8", errors="replace")
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return "unparsable"
+    app = data.get("app")
+    if not isinstance(app, dict):
+        return "unparsable"
+    if app.get("iot_environment") == "3":
+        return "already"
+    # keep a backup of the original config once
+    bak = conf.with_suffix(".conf.bak-iotenv")
+    if not bak.exists():
+        try:
+            bak.write_bytes(conf.read_bytes())
+        except OSError:
+            pass
+    app["iot_environment"] = "3"
+    conf.write_text(json.dumps(data, indent=4, ensure_ascii=False), encoding="utf-8")
+    log("switched the app to Bambu's production services (iot_environment=3)")
+    return "fixed"
+
+
 if __name__ == "__main__":  # manual repair: python netplugin.py <app dir>
     import sys
 
