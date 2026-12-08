@@ -170,10 +170,14 @@ class Worker(QThread):
         if not (self.payload / "bambu-studio.exe").exists():
             return ""
         try:
-            from netplugin import ensure_network_plugin
+            from netplugin import ensure_network_plugin, ensure_production_environment
         except Exception as exc:
             self.log.emit("network plug-in module missing: %r" % (exc,))
             return "\n" + T("net_plugin_warn")
+        try:
+            ensure_production_environment(log=self.log.emit)
+        except Exception as exc:
+            self.log.emit("production-environment step failed: %r" % (exc,))
         try:
             result = ensure_network_plugin(self.target, log=self.log.emit)
         except Exception as exc:
