@@ -86,3 +86,51 @@ Bambu Studio 首页左上角出现橙色提示「请在登陆前安装网络插�
 
 中文或其它非 ASCII 路径会让程序启动即崩（`boost::filesystem::create_directories: Invalid argument`）。
 安装器的「自动检测」给出的都是 ASCII 路径，手动指定时也请遵守。
+
+---
+
+## 5. 登录不了 / 没有微信、手机号登录
+
+### 现象
+
+Bambu Studio 首页显示「登录/注册」，点开的登录框只有 **邮箱 + 密码 / Apple / Google / Facebook**，
+没有微信、没有手机号验证码；用账号登录也登不上。
+
+### 成因
+
+这类构建是 **internal testing 版**（`BBL_RELEASE_TO_PUBLIC = 0`），而
+`src/libslic3r/AppConfig.cpp` 里：
+
+```cpp
+#if BBL_RELEASE_TO_PUBLIC
+    if (get("iot_environment").empty()) set("iot_environment", "3");   // 生产环境
+#else
+    if (get("iot_environment").empty()) set("iot_environment", "2");   // 预发布（PRE）环境
+#endif
+```
+
+`ENV_DEV_HOST="0" / ENV_QAT_HOST="1" / ENV_PRE_HOST="2" / ENV_PRODUCT_HOST="3"`。
+所以内部版默认连 **预发布环境**（`api-pre.bambulab.net`），登录页走的是国际站
+`bambulab.com/sign-in`（只有邮箱和海外第三方），而你的账号是**正式环境**的中国区账号
+（`bambulab.cn` / `makerworld.com.cn`）——预发布环境里没有这个账号，自然登不上，也没有微信/手机号选项。
+
+### 处置
+
+把配置里的环境改成正式（安装器 v1.3.3 起会自动做）：
+
+```
+%APPDATA%\BambuStudioInternal\BambuStudio.conf
+    "iot_environment": "3"      ← 原来是 "2"
+```
+
+改完重启程序，登录框会变成**中国区**版本：手机号码 + 验证码、微信 / 微博 / 手机 / Apple 第三方登录。
+
+- 配置文件位置：`%APPDATA%\BambuStudioInternal\BambuStudio.conf`（内部版数据目录；官方版是 `%APPDATA%\BambuStudio`）
+- 修改前先备份（安装器会写成 `BambuStudio.conf.bak-iotenv`）
+- 官方版（`%APPDATA%\BambuStudio`）里这个值本来就是 `"3"`，所以官方版没有这个问题
+
+### 顺带说明
+
+- 内部版和官方版用的是**两个不同的数据目录**，所以官方版里已登录的账号不会自动带过来；
+  环境改对之后重新登录一次即可，预设/耗材配置不受影响。
+- 换到正式环境后，程序也会开始提示官方新版本（当前最新 **v02.09.02.65**，2026-12-08 发布）。
