@@ -1,36 +1,26 @@
 # -*- coding: utf-8 -*-
 """Put the Bambu network plug-in where a Brick Bite Bambu Studio build looks for it.
 
-Why this is needed
-------------------
-Our Bambu Studio builds are compiled with ``BBL_INTERNAL_TESTING=1`` (it is the
-default in ``version.inc`` when the tree is not a tagged Bambu release).  That
-switch makes ``GUI_App::init_app_config()`` append ``"Internal"`` to the data
-directory::
+v1.3.3 and later ship a public-configuration build (``BBL_RELEASE_TO_PUBLIC=1``),
+which uses ``%APPDATA%\\BambuStudio`` just like the official release.  Older
+internal builds used ``%APPDATA%\\BambuStudioInternal``.  The primary destination
+is therefore the public directory; a copy is also placed in the legacy directory
+when it has no plug-in yet, so an upgrade or downgrade keeps working.
 
-    #if BBL_INTERNAL_TESTING
-        data_dir += BBL_INTERNAL_TESTING == 1 ? "Internal" : "Beta";
-    #endif
+The Bambu network plug-in (``bambu_networking.dll`` + companion DLLs) lives in
+``<data dir>\\plugins``.  The installer:
 
-so the application reads/writes ``%APPDATA%\\BambuStudioInternal`` while the
-official release uses ``%APPDATA%\\BambuStudio``.  The Bambu network plug-in
-(``bambu_networking.dll`` + 6 companion DLLs) is installed into
-``<data dir>\\plugins``, therefore a patched build finds no plug-in at all, shows
-"请在登陆前安装网络插件" / "Please install the network plug-in before logging
-in", and the built-in downloader fails to fetch it (that download path is also
-broken in these builds).
+1. reuses an existing plug-in in the public directory (or carries one over from
+   the legacy directory after an upgrade from an internal build),
+2. otherwise asks Bambu's resource API which plug-in matches the application
+   version and unpacks it into the public directory,
+3. mirrors a freshly obtained plug-in into the legacy directory when needed.
 
-This module installs the plug-in directly:
-
-1. ask Bambu's resource API which plug-in matches the application version,
-2. download that package and unpack the DLLs into ``<data dir>\\plugins``,
-3. fall back to copying the plug-in from an official installation when offline.
-
-Running it twice is harmless: an already installed plug-in of the same version is
-left untouched (a small marker file remembers what was installed).
+Running it twice is harmless: an already installed plug-in is left untouched.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -39,10 +29,11 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-# Bambu Studio builds produced by this project are "internal testing" builds, so
-# the app looks in BambuStudioInternal.  See the module docstring.
-DATA_DIR_NAME = "BambuStudioInternal"
+# Current public builds and the official release share BambuStudio.  Builds up to
+# v1.3.2 were internal-testing builds and used BambuStudioInternal.
+DATA_DIR_NAME = "BambuStudio"
 OFFICIAL_DATA_DIR_NAME = "BambuStudio"
+LEGACY_DATA_DIR_NAME = "BambuStudioInternal"
 
 API_HOSTS = ("https://api.bambulab.com", "https://api.bambulab.cn")
 API_PATH = "/v1/iot-service/api/slicer/resource"
@@ -257,9 +248,23 @@ def ensure_network_plugin(app_dir: Path, data_root: Path | None = None, log=_noo
 
     version = app_version(app_dir)
     series = series_of(version)
+    # Upgrade path from an internal build: its plug-in is in the legacy directory.
+    # Carry it into the public directory before attempting any download.
+    legacy_plugins = data_root / LEGACY_DATA_DIR_NAME / "plugins"
+    if not (plugins / "bambu_networking.dll").exists() and (legacy_plugins / "bambu_networking.dll").exists():
+        try:
+            shutil.copytree(legacy_plugins, plugins, dirs_exist_ok=True)
+            log("carried the existing network plug-in over to %s" % plugins)
+        except OSError as exc:
+            log("could not carry the network plug-in over to %s (%s)" % (plugins, type(exc).__name__))
+
     marker = _read_marker(plugins)
-    if (plugins / "bambu_networking.dll").exists() and marker.get("version"):
-        log("network plug-in already installed (%s)" % marker.get("version"))
+    if (plugins / "bambu_networking.dll").exists():
+        if marker.get("version"):
+            log("network plug-in already installed (%s)" % marker.get("version"))
+        else:
+            log("network plug-in already present in %s" % plugins)
+        _mirror_plugins(plugins, data_root, log)
         return "present"
 
     info = fetch_plugin_info(series) if series else None
@@ -279,16 +284,41 @@ def ensure_network_plugin(app_dir: Path, data_root: Path | None = None, log=_noo
             shutil.rmtree(tmpdir, ignore_errors=True)
         if count:
             log("network plug-in %s installed into %s" % (target_version, plugins))
+            _mirror_plugins(plugins, data_root, log)
             return "ok"
 
     official = data_root / OFFICIAL_DATA_DIR_NAME / "plugins"
     count = _install_from_official(official, plugins, series)
     if count:
         log("copied network plug-in from the official installation into %s" % plugins)
+        _mirror_plugins(plugins, data_root, log)
         return "ok"
 
     log("could not obtain the network plug-in (no download, no official installation)")
     return "no-source"
+
+
+def _mirror_plugins(plugins: Path, data_root: Path, log=_noop) -> None:
+    """Copy an installed plug-in into the *other* data directory.
+
+    v1.3.3 and later ship a public-configuration build which uses
+    ``%APPDATA%\\BambuStudio``; older builds used ``BambuStudioInternal``.  Both
+    are kept in sync so an upgrade (or a downgrade) still finds the plug-in.
+    """
+    plugins = Path(plugins)
+    if not (plugins / "bambu_networking.dll").exists():
+        return
+    for name in (DATA_DIR_NAME, LEGACY_DATA_DIR_NAME):
+        target = Path(data_root) / name / "plugins"
+        try:
+            if target.resolve() == plugins.resolve():
+                continue
+            if (target / "bambu_networking.dll").exists():
+                continue
+            shutil.copytree(plugins, target, dirs_exist_ok=True)
+            log("network plug-in also installed into %s" % target)
+        except OSError as exc:
+            log("could not mirror the plug-in into %s (%s)" % (target, type(exc).__name__))
 
 
 def ensure_production_environment(data_root: Path | None = None, log=_noop) -> str:
@@ -299,32 +329,47 @@ def ensure_production_environment(data_root: Path | None = None, log=_noop) -> s
     ``api-pre.bambulab.net`` and opens the international sign-in page, so a normal
     mainland-China account cannot log in and the WeChat / phone-number login
     options never appear.  Setting it to "3" switches everything to production.
+
+    Public builds (v1.3.3 and later) already default to "3", but the fix is kept
+    and applied to both data directories so an upgrade from an internal build is
+    repaired as well.  Bambu writes a ``# MD5 checksum`` trailer after the JSON
+    object; plain ``json.loads`` rejects it, so parse the leading object and
+    rebuild the same normalized JSON + checksum format when changing a value.
     """
     data_root = Path(data_root) if data_root else Path(os.environ.get("APPDATA", ""))
-    conf = data_root / DATA_DIR_NAME / "BambuStudio.conf"
-    if not conf.exists():
-        return "missing"
-    raw = conf.read_text(encoding="utf-8", errors="replace")
-    try:
-        data = json.loads(raw)
-    except Exception:
-        return "unparsable"
-    app = data.get("app")
-    if not isinstance(app, dict):
-        return "unparsable"
-    if app.get("iot_environment") == "3":
-        return "already"
-    # keep a backup of the original config once
-    bak = conf.with_suffix(".conf.bak-iotenv")
-    if not bak.exists():
+    results = []
+    for name in (DATA_DIR_NAME, LEGACY_DATA_DIR_NAME):
+        conf = data_root / name / "BambuStudio.conf"
+        if not conf.exists():
+            continue
+        raw_bytes = conf.read_bytes()
+        raw = raw_bytes.decode("utf-8", errors="replace")
         try:
-            bak.write_bytes(conf.read_bytes())
-        except OSError:
-            pass
-    app["iot_environment"] = "3"
-    conf.write_text(json.dumps(data, indent=4, ensure_ascii=False), encoding="utf-8")
-    log("switched the app to Bambu's production services (iot_environment=3)")
-    return "fixed"
+            data, _ = json.JSONDecoder().raw_decode(raw.lstrip("\ufeff \t\r\n"))
+        except Exception:
+            results.append("%s:unparsable" % name)
+            continue
+        app = data.get("app")
+        if not isinstance(app, dict):
+            results.append("%s:unparsable" % name)
+            continue
+        if app.get("iot_environment") == "3":
+            results.append("%s:already" % name)
+            continue
+        # keep a backup of the original config once
+        bak = conf.with_suffix(".conf.bak-iotenv")
+        if not bak.exists():
+            try:
+                bak.write_bytes(raw_bytes)
+            except OSError:
+                pass
+        app["iot_environment"] = "3"
+        serialized = json.dumps(data, indent=4, ensure_ascii=False)
+        digest = hashlib.md5(serialized.encode("utf-8")).hexdigest().upper()
+        conf.write_bytes((serialized.replace("\n", "\r\n") + "\r\n# MD5 checksum " + digest + "\r\n").encode("utf-8"))
+        log("switched %s to Bambu's production services (iot_environment=3)" % name)
+        results.append("%s:fixed" % name)
+    return "; ".join(results) if results else "missing"
 
 
 if __name__ == "__main__":  # manual repair: python netplugin.py <app dir>

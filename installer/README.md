@@ -13,3 +13,12 @@ pyinstaller --noconfirm BrickBite-Bambu-Installer.spec
 产物 `dist/BrickBite-Bambu-Installer.exe` 与 `payload/`、`使用说明.txt` 一起放进一个目录，
 其内容就是发布用 zip 的结构。使用说明见 [../INSTALLER.md](../INSTALLER.md)，
 网络插件问题的成因见 [../docs/KNOWN-ISSUES.md](../docs/KNOWN-ISSUES.md)。
+
+回归测试（仅操作临时目录，不修改真实 `%APPDATA%`）：
+
+```bash
+python -m unittest discover -s installer/tests -v
+```
+
+v1.3.3 起主目标目录为公开发布版的 `%APPDATA%\BambuStudio\plugins`，并兼容旧版
+`%APPDATA%\BambuStudioInternal\plugins`；生产环境修复会正确处理带 MD5 校验尾部的配置。

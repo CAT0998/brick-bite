@@ -164,9 +164,14 @@ class Worker(QThread):
             self.done.emit(False, f"{exc}\n{traceback.format_exc()}")
 
     def install_net_plugin(self):
-        """Bambu builds keep their data in %APPDATA%\\BambuStudioInternal, so the
-        plug-in installed by the official release is invisible to them.  Fetch it
-        on this worker thread (never the GUI thread) right after the files land."""
+        """Install the Bambu network plug-in for this build.
+
+        v1.3.3 and later ship a public-configuration build (data directory
+        ``%APPDATA%\\BambuStudio``); older builds used ``BambuStudioInternal``.
+        ``netplugin`` now installs into the directory the build actually uses and
+        mirrors it into the other one, so an upgrade keeps working either way.
+        Fetch it on this worker thread (never the GUI thread) right after the
+        files land."""
         if not (self.payload / "bambu-studio.exe").exists():
             return ""
         try:

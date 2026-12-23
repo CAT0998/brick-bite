@@ -194,14 +194,14 @@ STRINGS = {
         "en": "Done: {copied} file(s) replaced, {skipped} skipped",
     },
     "net_plugin_ok": {
-        "zh": "网络插件已就绪（下载/复制到 BambuStudioInternal\\plugins）。",
-        "tw": "網路外掛已就緒（下載/複製到 BambuStudioInternal\\plugins）。",
-        "en": "Network plug-in is ready (installed into BambuStudioInternal\\plugins).",
+        "zh": "网络插件已就绪（位于 %APPDATA%\\BambuStudio\\plugins，旧版目录需要时也会同步）。",
+        "tw": "網路外掛已就緒（位於 %APPDATA%\\BambuStudio\\plugins，舊版目錄需要時也會同步）。",
+        "en": "Network plug-in is ready (%APPDATA%\\BambuStudio\\plugins; the legacy folder is mirrored when needed).",
     },
     "net_plugin_warn": {
-        "zh": "网络插件未能自动安装：可联网后重跑本安装程序，或把官方 Bambu Studio 的 plugins 目录复制到 %APPDATA%\\BambuStudioInternal\\plugins。",
-        "tw": "網路外掛未能自動安裝：可連網後重跑本安裝程式，或把官方 Bambu Studio 的 plugins 目錄複製到 %APPDATA%\\BambuStudioInternal\\plugins。",
-        "en": "Network plug-in was not installed: re-run this installer while online, or copy the official Bambu Studio plugins folder to %APPDATA%\\BambuStudioInternal\\plugins.",
+        "zh": "网络插件未能自动安装：可联网后重跑本安装程序，或把官方 Bambu Studio 的 plugins 目录复制到 %APPDATA%\\BambuStudio\\plugins。",
+        "tw": "網路外掛未能自動安裝：可連網後重跑本安裝程式，或把官方 Bambu Studio 的 plugins 目錄複製到 %APPDATA%\\BambuStudio\\plugins。",
+        "en": "Network plug-in was not installed: re-run this installer while online, or copy the official Bambu Studio plugins folder to %APPDATA%\\BambuStudio\\plugins.",
     },
 
     # misc
