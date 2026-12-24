@@ -5,7 +5,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace BrickBite.Shell
 {
@@ -59,6 +61,57 @@ namespace BrickBite.Shell
             catch { }
             Notes.Add(key + "=" + value + "（来源：" + source + "）");
             return value;
+        }
+
+        // Both Bambu Studio builds read "app.single_instance" from their own profile. Enabling it
+        // lets a second invocation hand a project path to the already-running process (WM_COPYDATA)
+        // instead of spawning another copy. Keep every other setting byte-for-byte and refresh MD5.
+        public static void EnsureSingleInstanceProfiles()
+        {
+            Notes.Add("官方配置单实例：" + EnsureProfile("BambuStudio"));
+            Notes.Add("功能配置单实例：" + EnsureProfile("BambuStudioInternal"));
+        }
+
+        private static string EnsureProfile(string profile)
+        {
+            try
+            {
+                string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), profile, "BambuStudio.conf");
+                if (!File.Exists(path)) return "尚未生成配置，首次启动后需重启套壳（" + path + "）";
+                byte[] rawBytes = File.ReadAllBytes(path);
+                string raw = Encoding.UTF8.GetString(rawBytes);
+                int end = raw.IndexOf("\r\n# MD5 checksum ", StringComparison.Ordinal);
+                if (end < 0) end = raw.LastIndexOf("\r\n#", StringComparison.Ordinal);
+                if (end <= 0) return "配置没有校验尾，未修改（" + path + "）";
+                string body = raw.Substring(0, end).Replace("\r\n", "\n");
+                Regex setting = new Regex("\"single_instance\"\\s*:\\s*(true|false)", RegexOptions.CultureInvariant);
+                Match cur = setting.Match(body);
+                bool changed = false;
+                if (cur.Success)
+                {
+                    if (cur.Groups[1].Value == "true") return "已启用";
+                    body = body.Substring(0, cur.Groups[1].Index) + "true" + body.Substring(cur.Groups[1].Index + cur.Groups[1].Length);
+                    changed = true;
+                }
+                else
+                {
+                    Match app = Regex.Match(body, "\"app\"\\s*:\\s*\\{", RegexOptions.CultureInvariant);
+                    if (!app.Success) return "找不到 app 段，未修改";
+                    body = body.Insert(app.Index + app.Length, "\n        \"single_instance\": true,");
+                    changed = true;
+                }
+                if (!changed) return "已启用";
+                string backup = path + ".brickbite-before-single-instance.bak";
+                if (!File.Exists(backup)) File.WriteAllBytes(backup, rawBytes);
+                byte[] hash;
+                using (MD5 md5 = MD5.Create()) hash = md5.ComputeHash(Encoding.UTF8.GetBytes(body));
+                StringBuilder hex = new StringBuilder(hash.Length * 2);
+                foreach (byte b in hash) hex.Append(b.ToString("X2"));
+                string output = body.Replace("\n", "\r\n") + "\r\n# MD5 checksum " + hex + "\r\n";
+                File.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(output));
+                return "已启用（仅修改 single_instance 并重算 MD5，原配置备份 " + Path.GetFileName(backup) + "）";
+            }
+            catch (Exception ex) { return "检查失败：" + ex.Message; }
         }
     }
 }

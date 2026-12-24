@@ -1,4 +1,4 @@
-// Brick Bite Shell — 套壳改版的同步内核（BrickBite.Shell.cs + ShellRouter.cs）。
+// Brick Bite Shell — 双进程并发 + 双向工程同步（v1.5.0-dual-sync-preview.1）。
 //
 // 目标：需要签名的界面与全部发送/打印都由官方签名的 Bambu Studio 02.09.02.65 完成；
 // 未签名的 Brick Bite v1.3.2 仅用于原生「准备 / 预览」里的砖砌咬合切片。
@@ -7,10 +7,13 @@
 //  1. 观察功能版：切片按钮与打印按钮同时禁用（正在切）→ 打印按钮重新可用、切片按钮仍禁用（完成）。
 //     必须是真实一次切片的状态跃迁，启动时已有的旧切片不会自动再导一遍。
 //  2. Ctrl+G 打开功能版原生保存框，自动写入 .\auto\auto_时间.gcode.3mf；校验 ZIP/gcode 后，
-//     由套壳切换并启动官方签名实例加载这份分享 3MF；只关闭已知启动更新提示。
+//     交给已在运行的同一官方进程原地载入（单实例 WM_COPYDATA），不再关闭或重启官方。
 //  3. WH_MOUSE_LL 只拦截功能版上四个未签名发送动作（主按钮或下拉项）。若当前还没导出，会先切到
 //     功能版「预览」再导出；随后在原版中选同名模式并点原版主按钮。套壳从不点原版最终「发送」。
-//  4. 功能版只在准备/预览显示；其他界面用官方版。透明热区由 ShellRouter.cs 管理。
+//  4. 官方打开/修改模型后，套壳用官方自身“项目另存为”采集纯工程 .3mf 到 .\project-sync，
+//     再经功能版自身单实例通道载入同一工程（必要时对旧脏视图选择“否”）。详见 DualSync.cs。
+//  5. 两个进程从启动到退出保持同一 PID，只在两个顶层窗口间选择显示；功能版只在准备/预览显示，
+//     首页/在线模型与所有其它界面用官方版；透明热区由 ShellRouter.cs 管理。
 //
 // 构建：运行同目录 build.cmd（.NET Framework x64 csc，输出 dist\BrickBite.Shell.exe）。
 // 注意：交付/运行目录请放在纯 ASCII 路径；部署后在套壳界面内完成全部操作，由套壳启动的子进程
@@ -135,7 +138,7 @@ namespace BrickBite.Shell
         private static readonly string FeatureExe = ShellConfig.Executable("FeatureExe", @"E:\bambu-test\feature-install\bambu-studio.exe");
         public static string FeatureExecutable { get { return FeatureExe; } }
         private readonly string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        private readonly string logPath, autoDir;
+        private readonly string logPath, autoDir, projectSyncDir;
         private static readonly object logLock = new object();
 
         // Exact labels shown by this Chinese Bambu Studio UI. They are identical on both builds.
@@ -170,7 +173,9 @@ namespace BrickBite.Shell
         {
             logPath = Path.Combine(baseDir, "brickbite_shell.log");
             autoDir = Path.Combine(baseDir, "auto");
+            projectSyncDir = Path.Combine(baseDir, "project-sync");
             Directory.CreateDirectory(autoDir);
+            Directory.CreateDirectory(projectSyncDir);
         }
 
         public string LogPath { get { return logPath; } }
@@ -416,6 +421,7 @@ namespace BrickBite.Shell
 
         public void Start()
         {
+            ShellConfig.EnsureSingleInstanceProfiles();
             Log("========== BrickBite Shell 启动 ==========");
             foreach (string cfgNote in ShellConfig.Notes) Log("配置 " + cfgNote);
             Log("功能版=" + FeatureExe + "；原版=" + OfficialExe + "；输出=" + autoDir);
@@ -433,15 +439,17 @@ namespace BrickBite.Shell
 
             tray = new NotifyIcon();
             tray.Icon = SystemIcons.Application;
-            tray.Text = "Brick Bite 套壳（准备/预览改装 · 其它官方）";
+            tray.Text = "Brick Bite 双向同步套壳（双进程常驻 · 仅切换显示）";
             trayMenu = new ContextMenuStrip();
             trayMenu.Items.Add("显示功能版（准备 / 预览）", null, delegate { ShowFeatureTab("准备"); });
             trayMenu.Items.Add("显示官方版（设备 / 其它界面）", null, delegate { ShowOfficialTab("设备"); });
+            trayMenu.Items.Add("显示官方首页 / 在线模型", null, delegate { ShowOfficialTab("首页"); });
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("立即导出当前切片并交给原版", null, delegate { EnqueueAuto("托盘菜单"); });
             trayMenu.Items.Add("暂停 / 恢复同步", null, delegate { paused = !paused; cache = new Snapshot(); sawBusy = false; Log(paused ? "已暂停" : "已恢复"); });
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("打开交接文件目录", null, delegate { try { Process.Start("explorer.exe", "\"" + autoDir + "\""); } catch { } });
+            trayMenu.Items.Add("打开工程同步目录", null, delegate { try { Process.Start("explorer.exe", "\"" + projectSyncDir + "\""); } catch { } });
             trayMenu.Items.Add("打开套壳日志", null, delegate { try { Process.Start("notepad.exe", "\"" + logPath + "\""); } catch { } });
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add("退出 Brick Bite 套壳", null, delegate { Shutdown(); });
@@ -496,6 +504,7 @@ namespace BrickBite.Shell
                 {
                     if (job.Kind == "auto") RunAuto(job);
                     else if (job.Kind == "action") RunAction(job);
+                    else if (job.Kind == "tofeature") RunOfficialToFeature(job);
                 }
                 catch (Exception ex) { Log("任务异常 " + job.Kind + "/" + job.Action + "：" + ex.ToString()); }
             }
@@ -775,30 +784,8 @@ namespace BrickBite.Shell
 
         private int HandoffFile(string path)
         {
-            activeKind = 2; // feature stays on screen while the signed instance is loading
-            int old;
-            lock (sync) { old = managedOfficialPid; managedOfficialPid = 0; officialLoadedPath = null; }
-            CloseManagedOfficial(old);
-            if (!File.Exists(OfficialExe)) { Log("找不到原版：" + OfficialExe); return 0; }
-            // Wait for any previous auto-opened instance to disappear before deciding it was closed.
-            try
-            {
-                ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = OfficialExe;
-                psi.Arguments = "\"" + path + "\"";
-                psi.WorkingDirectory = Path.GetDirectoryName(OfficialExe);
-                psi.UseShellExecute = false;
-                Process p = Process.Start(psi);
-                if (p == null) { Log("原版 Process.Start 返回空"); return 0; }
-                int pid = p.Id;
-                lock (sync) { managedOfficialPid = pid; officialLoadedPath = path; }
-                activeKind = 1; // hand the screen to the signed instance as soon as it opens; router no longer hides it while loading
-                Log("已启动原版 pid=" + pid + " 打开 " + path);
-                if (WaitOfficialReady(pid, path)) return pid;
-                Log("等待原版 pid=" + pid + " 加载切片及工具栏超时；保留该实例但不点击");
-                return pid;
-            }
-            catch (Exception ex) { Log("启动原版失败 " + ex.Message); return 0; }
+            // 真正并发：官方实例保持同一 PID，只通过它的单实例消息通道原地载入新切片。
+            return ImportSliceInPlace(path);
         }
 
         // Close only the known update/configuration notices of the official instance we launched.
@@ -1000,6 +987,7 @@ namespace BrickBite.Shell
         private bool InvokeOfficialAction(int pid, string action)
         {
             activeKind = 1; // the signed instance must be on screen before we wait for/press its controls
+            EnsureOfficialPreviewForAction(pid);
             if (!WaitOfficialInteractive(pid, 10000))
             {
                 Log("原版 pid=" + pid + " 尚未处于可交互的预览状态（可能有启动提示或仍在加载）");

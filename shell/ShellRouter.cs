@@ -76,7 +76,7 @@ namespace BrickBite.Shell
 
     internal sealed partial class AutoHandoffContext
     {
-        private static readonly string[] RouterTabs = { "准备", "预览", "设备", "项目", "校准", "耗材管理" };
+        private static readonly string[] RouterTabs = { "准备", "预览", "设备", "项目", "校准", "耗材管理", "首页" };
         private static readonly string[] FeatureTabs = { "准备", "预览" };
         private readonly List<ShellHotspot> routerSpots = new List<ShellHotspot>();
         private volatile int activeKind = 2; // 1 = official signed build, 2 = Brick Bite v1.3.2 feature build
@@ -181,6 +181,22 @@ namespace BrickBite.Shell
 
         private IntPtr FindRouterTab(IntPtr main, string name)
         {
+            if (name == "首页")
+            {
+                // The home/online-models button is the icon-only wxWindow at the far left of the tab bar.
+                IntPtr home = IntPtr.Zero;
+                Native.RECT mr = Native.Box(main);
+                Native.EnumChildWindows(main, delegate(IntPtr ch, IntPtr l)
+                {
+                    if (home != IntPtr.Zero) return false;
+                    if (!Native.IsWindowVisible(ch) || Native.Cls(ch) != "wxWindow" || Native.Text(ch).Length != 0) return true;
+                    Native.RECT r = Native.Box(ch);
+                    if (r.Width >= 24 && r.Width <= 80 && r.Height >= 24 && r.Height <= 55 && r.Left <= mr.Left + 100 && r.Top >= mr.Top + 24 && r.Top <= mr.Top + 45)
+                    { home = ch; return false; }
+                    return true;
+                }, IntPtr.Zero);
+                return home;
+            }
             IntPtr found = IntPtr.Zero;
             Native.EnumChildWindows(main, delegate(IntPtr ch, IntPtr l)
             {
@@ -240,6 +256,14 @@ namespace BrickBite.Shell
         private void OnRouterHotspot(string title)
         {
             int target = IsFeatureTab(title) ? 2 : 1;
+            // Prepare/Preview are owned by the feature process, but it must first receive the
+            // official instance's current project. Snapshot+import runs in the worker; stay on
+            // the signed UI until the feature process confirms it loaded that exact snapshot.
+            if (target == 2 && activeKind == 1 && TryStartOfficialToFeature(title))
+            {
+                routerLastState = "";
+                return;
+            }
             activeKind = target;
             RefreshRouterWindows();
             DoRouterSwitch();
@@ -252,8 +276,8 @@ namespace BrickBite.Shell
         private void ShowFeatureTab(string title)
         {
             if (!IsFeatureTab(title)) title = "准备";
-            activeKind = 2; RefreshRouterWindows(); DoRouterSwitch(); ClickRouterTab(routerFeature, title);
             Log("托盘请求：功能版 " + title);
+            OnRouterHotspot(title);
         }
 
         private void ShowOfficialTab(string title)
@@ -280,6 +304,7 @@ namespace BrickBite.Shell
 
         private void UpdateRouterSpots(IntPtr A)
         {
+            if (syncBusy) { HideRouterSpots(); return; }
             IntPtr fg = Native.GetForegroundWindow();
             IntPtr other = activeKind == 1 ? routerFeature : routerOfficial;
             bool fgIsA = fg != IntPtr.Zero && (fg == A || RouteNative.GetAncestor(fg, 2) == A || fg == other
@@ -317,6 +342,7 @@ namespace BrickBite.Shell
                 activeKind = 2; // the shell opens in our Prepare/Preview workspace
                 A = routerFeature; B = routerOfficial;
                 DoRouterSwitch();
+                ClickRouterTab(routerFeature, "准备");
             }
             // A worker can request the signed UI (activeKind=1) before it starts waiting for that
             // window. Present the requested side here; merely setting the field is not enough when
