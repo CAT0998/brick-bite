@@ -28,7 +28,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 INSTALLER_SRC = HERE / "shell"
-VERSION = "1.6.1"
+VERSION = "1.6.2"
 PRODUCT = "Brick Bite Shell"
 DEFAULT_OUT = Path(r"D:\CAD_Workspace\11_installer\installer_dist\shell_formal")
 DEFAULT_FEATURE = Path(r"E:\bambu-test\feature-install")

@@ -25,14 +25,14 @@
 脚本默认拒绝已知旧 v1.4/v1.5/试用构建哈希，除非测试明确传 `--allow-any-shell`。它会验证输入源文件并写出：
 
 - `payload.zip` + `payload_manifest.json`（15,469 个文件：feature-install 7,761、official-2.9.2.65 7,701、network-plugins 7；每项大小与 SHA-256）。
-- `BrickBite.Shell-Setup-1.6.1.exe`（单文件 windowed，内嵌正式 Shell、README、正式使用说明、图标、payload 清单）。
-- `BrickBite.Shell-v1.6.1-Windows-x64.zip`（仅安装器 EXE 与同目录 payload.zip；payload 不再压缩）。
+- `BrickBite.Shell-Setup-1.6.2.exe`（单文件 windowed，内嵌正式 Shell、README、正式使用说明、图标、payload 清单）。
+- `BrickBite.Shell-v1.6.2-Windows-x64.zip`（仅安装器 EXE 与同目录 payload.zip；payload 不再压缩）。
 - `release_manifest.json`、`SHA256SUMS.txt`、`build_logs/*.log`。
 
 ## 隔离验收（不会启动安装后的应用）
 
 ```powershell
-$setup = '...\shell_formal_v1.6.1\BrickBite.Shell-Setup-1.6.1.exe'
+$setup = '...\shell_formal_v1.6.2\BrickBite.Shell-Setup-1.6.2.exe'
 & $setup --silent --dir '...\_test\installed' --test-root '...\_test\env' --desktop --no-launch `
   --log '...\_test\logs\install.log' --result-json '...\_test\logs\install.json'
 # 校验后：

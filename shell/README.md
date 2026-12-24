@@ -1,4 +1,6 @@
-# Brick Bite Shell 正式版（v1.6.1）
+# Brick Bite Shell 正式版（v1.6.2）
+
+> v1.6.2：启动层改为先于组件创建的不透明全屏覆盖并在官方主窗揭示前销毁；原悬浮徽标改为由增强窗口原生拥有的交互提示条，随窗口移动/最小化、其它程序到前台即隐藏，并内置“下次启动启用”可点击开关；自动导入可安全取消机型/喷嘴迁移提示并丢弃旧视图预设的临时修改，不再卡在“同步打印机信息”。详见 [v1.6.2 发布说明](../release_notes_v1.6.2.md)。
 
 > v1.6.1 修复 v1.6.0 在实际首次保存时可能因通用保存框延迟初始化而采用默认文件名、触发隐藏“确认另存为”并阻塞官方窗口的问题。保存路径现在写入后回读并确认稳定；受控确认框会安全选择“否”而不覆盖用户文件，提交结果必须由目标文件落盘确认。详见 [v1.6.1 发布说明](../release_notes_v1.6.1.md)。
 
@@ -51,7 +53,7 @@ cd shell
 build.cmd
 ```
 
-产物 `dist\BrickBite.Shell.exe`，v1.6.1 发布 78,336 B，SHA-256 `5398C0B8BE3FC8CDD0EFCEE31870B8223C248D98FD17C95B99596C7CAB194570`。目录请用纯 ASCII。INI 模板见 `BrickBite.Shell.ini.example`；支持相对路径、`%ENV%`、`BRICKBITE_OFFICIAL_EXE` / `BRICKBITE_FEATURE_EXE`。
+产物 `dist\BrickBite.Shell.exe`，v1.6.2 发布 83,968 B，SHA-256 `DEB5DBDFCC07555CA92874E614427A0948B1588BEECBC16613142DF7F1C0EFF2`。目录请用纯 ASCII。INI 模板见 `BrickBite.Shell.ini.example`；支持相对路径、`%ENV%`、`BRICKBITE_OFFICIAL_EXE` / `BRICKBITE_FEATURE_EXE`。
 
 运行目录：`auto\` 功能版切片、`project-sync\` 官方纯工程快照、`brickbite_shell.log`。正式安装器会把完整回滚功能版、官方签名原版和官方签名联网插件装到独立目录，并生成 INI；无需手工复制。
 

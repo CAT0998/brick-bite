@@ -463,6 +463,7 @@ namespace BrickBite.Shell
                 bool next = !ShellConfig.Bool("EnablePluginVersion", true);
                 ShellConfig.PersistBool("EnablePluginVersion", next);
                 pluginToggleItem.Checked = next;
+                if (enhancedPrompt != null) enhancedPrompt.SetNextStart(next);
                 Log("托盘开关：EnablePluginVersion=" + (next ? "true" : "false") + "；保存到配置，下次干净启动生效，当前运行不中途切换");
                 try { tray.ShowBalloonTip(3500, "Brick Bite 插件版本开关", next ? "已保存：下次启动启用增强版；当前运行保持不变。" : "已保存：下次启动仅运行官方原版；当前运行保持不变。", ToolTipIcon.Info); } catch { }
             };
@@ -503,8 +504,8 @@ namespace BrickBite.Shell
             hookHandle = Native.SetWindowsHookEx(14 /* WH_MOUSE_LL */, hookProc, Native.GetModuleHandle(null), 0);
             if (hookHandle == IntPtr.Zero) Log("错误：安装鼠标低级钩子失败 Win32=" + Marshal.GetLastWin32Error());
             else Log("鼠标低级钩子已安装，等待功能版切片或发送点击");
-            InitializeRouter();
             InitializeBranding();
+            InitializeRouter();
         }
 
         private void Shutdown()
@@ -663,11 +664,13 @@ namespace BrickBite.Shell
             Native.POINT p = new Native.POINT((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
             Native.ScreenToClient(h, ref p);
             IntPtr lp = (IntPtr)(((p.Y & 0xFFFF) << 16) | (p.X & 0xFFFF));
-            bool ok = Native.PostMessage(h, 0x0200 /* WM_MOUSEMOVE */, IntPtr.Zero, lp);
-            ok = Native.PostMessage(h, 0x0201 /* WM_LBUTTONDOWN */, (IntPtr)1, lp) && ok;
+            Native.PostMessage(h, 0x0200 /* WM_MOUSEMOVE */, IntPtr.Zero, lp);
+            bool down = Native.PostMessage(h, 0x0201 /* WM_LBUTTONDOWN */, (IntPtr)1, lp);
             Thread.Sleep(45);
-            ok = Native.PostMessage(h, 0x0202 /* WM_LBUTTONUP */, IntPtr.Zero, lp) && ok;
-            return ok;
+            // A wx button can destroy its dialog synchronously on mouse-down; losing the handle
+            // for WM_LBUTTONUP is a successful activation, not a failure.
+            if (Native.IsWindow(h)) Native.PostMessage(h, 0x0202 /* WM_LBUTTONUP */, IntPtr.Zero, lp);
+            return down || !Native.IsWindow(h);
         }
 
         private static void TapKey(byte vk, byte scan) { Native.keybd_event(vk, scan, 0, UIntPtr.Zero); Thread.Sleep(55); Native.keybd_event(vk, scan, 2, UIntPtr.Zero); }

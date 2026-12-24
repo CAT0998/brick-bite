@@ -15,6 +15,7 @@ namespace BrickBite.Shell
     internal static class RouteNative
     {
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
         [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Native.RECT r);
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int n);
@@ -326,6 +327,16 @@ namespace BrickBite.Shell
             if (!routerReady || stopping) return;
             RefreshRouterWindows();
             if (routerFeaturePid != 0) DismissFeatureStartupRecovery(routerFeaturePid);
+            // The interactive prompt is tied to the enhanced window only; when that process has
+            // exited or official is active it must vanish (no topmost left-over over other apps).
+            UpdateEnhancedPrompt(activeKind == 2 ? routerFeature : IntPtr.Zero);
+            if (!routerEverSwitched && ShouldHoldNativeWindowsForStartup())
+            {
+                // Keep both native main windows unexposed while the opaque launch cover is up.
+                // They are shown only by DoRouterSwitch after the cover has been destroyed.
+                if (routerOfficial != IntPtr.Zero && Native.IsWindowVisible(routerOfficial)) Native.ShowWindow(routerOfficial, 0);
+                if (routerFeature != IntPtr.Zero && Native.IsWindowVisible(routerFeature)) Native.ShowWindow(routerFeature, 0);
+            }
             if (routerOfficialPid == 0 || routerFeaturePid == 0) return;
             SweepOfficialNags(routerOfficialPid);
             SweepOfficialNags(routerFeaturePid);
@@ -335,6 +346,8 @@ namespace BrickBite.Shell
             if (!routerEverSwitched)
             {
                 routerEverSwitched = true;
+                // Requirement: launch cover must be gone BEFORE the native main window opens.
+                CloseStartupCoverBeforeReveal();
                 // 原版是主程序：启动先显示官方首页/在线模型。增强版常驻后台，只有进入砖砌工作区才显示。
                 activeKind = 1;
                 A = routerOfficial; B = routerFeature;

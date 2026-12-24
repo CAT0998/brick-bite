@@ -22,6 +22,7 @@ namespace BrickBite.Shell
         private volatile bool sliceImportInFlight = false;
         private volatile string syncedOfficialTitle = "";
         private string autoWatchedOfficialTitle = "";
+        private string autoSyncFailedTitle = "";
         private DateTime autoWatchedSince = DateTime.MinValue;
 
         private static string CleanWindowTitle(string s) { return (s ?? "").Trim(); }
@@ -49,6 +50,7 @@ namespace BrickBite.Shell
                 return false;
             }
             syncBusy = true;
+            autoSyncFailedTitle = "";
             lock (sync) { jobs.Enqueue(new Job { Kind = "tofeature", Action = targetTab, FeaturePid = routerFeaturePid }); }
             jobReady.Set();
             Log("检测到官方工程需要同步到功能版：官方标题「" + title + "」，目标标签「" + targetTab + "」");
@@ -72,6 +74,7 @@ namespace BrickBite.Shell
                     return;
                 }
                 ok = true;
+                autoSyncFailedTitle = "";
                 syncedOfficialTitle = officialTitle;
                 lock (sync) { latestExport = null; latestExportGen = -1; officialLoadedPath = null; }
                 Log("官方→功能版 [3/3] 同步完成：官方与功能版现在打开同一工程快照「" + Path.GetFileName(snapshot) + "」");
@@ -97,6 +100,8 @@ namespace BrickBite.Shell
                 }
                 else
                 {
+                    autoSyncFailedTitle = CleanWindowTitle(Native.Text(routerOfficial));
+                    Log("自动同步失败后的同标题回退：在工程标题改变或用户再次明确进入准备/预览前，不再反复截取同一官方工程（避免隐藏提示堆叠）");
                     syncBusy = false;
                 }
             }

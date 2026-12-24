@@ -102,9 +102,9 @@ namespace BrickBite.Shell
                 {
                     if (!Native.SelfVisible(ch)) return true;
                     string cls = Native.Cls(ch);
-                    if (cls != "Static" && cls != "Button" && cls != "wxWindow") return true;
+                    if (cls != "Static" && cls != "Button" && !cls.StartsWith("wxWindow")) return true;
                     string txt = Native.Text(ch).Trim();
-                    if (cls == "wxWindow" && (txt.Length == 0 || txt == "panel")) return true;
+                    if (cls.StartsWith("wxWindow") && (txt.Length == 0 || txt == "panel")) return true;
                     if (cls == "Static") { if (txt.Length > 0) { if (body.Length > 0) body.Append(" / "); body.Append(txt); } return true; }
                     if (txt.Length > 0 && txt.Length <= 40) d.Buttons.Add(new KeyValuePair<IntPtr, string>(ch, txt));
                     return true;
@@ -226,6 +226,26 @@ namespace BrickBite.Shell
             return yes && no;
         }
 
+        private static bool IsPrinterConfigMigrationPrompt(TransferDialog d)
+        {
+            string title = d.Title ?? "";
+            if (!IsPrinterConfigDialogTitle(title)) return false;
+            return d.Buttons.Exists(delegate(KeyValuePair<IntPtr, string> b) { string c = ButtonCore(b.Value); return c == "迁移" || c == "Migrate"; })
+                && d.Buttons.Exists(delegate(KeyValuePair<IntPtr, string> b) { string c = ButtonCore(b.Value); return c == "取消" || c == "Cancel"; });
+        }
+
+        private static bool IsPrinterConfigDialogTitle(string title)
+        {
+            string t = (title ?? "").ToLowerInvariant();
+            return title.Contains("同步打印机") || t.Contains("sync printer") || t.Contains("synchronize printer");
+        }
+
+        private static bool IsPresetSaveDiscardPrompt(TransferDialog d)
+        {
+            string t = (d.Title ?? "").ToLowerInvariant();
+            return (d.Title ?? "").Contains("保存或丢弃修改值") || t.Contains("save or discard") || (d.Body ?? "").Contains("是否想保存修改后的值");
+        }
+
         // Returns the number of dialogs answered on this poll. Each native HWND is answered once.
         private int HandleTransferDialogs(int pid, string phase, bool discardDirty, HashSet<IntPtr> answered)
         {
@@ -265,6 +285,36 @@ namespace BrickBite.Shell
                         Log(phase + " 弹窗[" + d.Title + "]正文[" + d.Body + "] → 选择「" + chosen + "」丢弃隐藏旧视图，不阻塞导入手动确认");
                         acted++; continue;
                     }
+                }
+                if (IsPresetSaveDiscardPrompt(d))
+                {
+                    // wxWidgets creates the text first and the self-drawn buttons a moment later.
+                    // Never mark the dialog handled while its controls are not created yet.
+                    if (d.Buttons.Count == 0) continue;
+                    if (discardDirty && TryAnswerDialog(d, new[] { "丢弃修改值", "丢弃", "不保存", "Discard", "Don't Save" }, out chosen))
+                    {
+                        answered.Add(d.Handle);
+                        Native.ShowWindow(d.Handle, 0);
+                        Log(phase + " 隐藏的旧预设修改提示 → 选择「" + chosen + "」丢弃旧视图临时修改，不写入用户预设、不阻塞导入");
+                        acted++; continue;
+                    }
+                }
+                if (IsPrinterConfigDialogTitle(d.Title) && d.Buttons.Count == 0)
+                {
+                    // Do not cache as answered yet: the native dialog's buttons appear slightly later.
+                    continue;
+                }
+                if (IsPrinterConfigDialogTitle(d.Title) && d.Buttons.Count > 0)
+                {
+                    answered.Add(d.Handle);
+                    Native.ShowWindow(d.Handle, 0);
+                    if (TryAnswerDialog(d, new[] { "取消", "Cancel" }, out chosen))
+                    {
+                        Log(phase + " 检测到隐藏的「" + d.Title + "」（3MF与当前连接机型/喷嘴不一致）→ 程序化选择「" + chosen + "」不迁移、不改写工程配置，保留导入内容继续进入增强工作区");
+                        acted++; continue;
+                    }
+                    Log(phase + " 机型/喷嘴配置提示未找到安全「取消」按钮；保留并记录，不迁移 " + DescribeDialogs(new List<TransferDialog> { d }));
+                    continue;
                 }
                 if (phase.Contains("导入") || phase.Contains("导出"))
                 {
@@ -358,6 +408,11 @@ namespace BrickBite.Shell
                 if (title == "未命名 - BambuStudio") { syncedOfficialTitle = title; Log("原版启动基线：空白首页（不导入空工程）"); autoWatchedOfficialTitle = ""; autoWatchedSince = DateTime.MinValue; return; }
             }
             string norm = AutoNormalizeDocTitle(title), baseNorm = AutoNormalizeDocTitle(baseline);
+            if (autoSyncFailedTitle.Length > 0)
+            {
+                if (title == autoSyncFailedTitle) { autoWatchedOfficialTitle = ""; autoWatchedSince = DateTime.MinValue; return; }
+                autoSyncFailedTitle = "";
+            }
             bool newDocument = baseline.Length == 0 || (baseNorm.Length > 0 && norm != baseNorm);
             // First object imported into pristine unnamed home: title changes from clean "未命名" to "* 未命名".
             bool wasPristineHome = baseline == "未命名 - BambuStudio";

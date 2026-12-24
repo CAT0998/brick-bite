@@ -1,5 +1,8 @@
 # Brick Bite 套壳架构：双进程、单向升级的双向工程同步
 
+> **v1.6.2 交互提示/启动层修订**：`StartupOverlay` 现在是拉起进程前先显示的不透明全屏覆盖层，原生主窗在加载期保持隐藏；RouterTick 在两个主窗都可用时先 `CloseStartupCoverBeforeReveal` 再 `DoRouterSwitch`。原 `ClickThroughNotice`/TopMost 徽标由 `PluginPromptBar` 取代：`UpdateEnhancedPrompt` 每 tick 设位置/可见性，以跨进程 `GWLP_HWNDPARENT` 归属增强主窗并用 `GetWindow(GW_HWNDPREV)+SetWindowPos` 置于增强窗口正上方，不置顶于其它应用；内置开关 `Toggled` 写 `EnablePluginVersion` 并同步托盘，点击后 `ActivateWindow(routerFeature)` 归还键盘焦点。`FlowControl` 等 wxWidgets 按钮创建后再处理已知延迟提示：“同步打印机信息”安全取消迁移、“保存或丢弃修改值”丢弃隐藏旧视图临时预设；未识别/按钮未齐不永久标 answered。自动同步失败记录 `autoSyncFailedTitle` 防同标题风暴重试。正式 v1.6.2 Shell 为 83,968 B，SHA-256 `DEB5DBDFCC07555CA92874E614427A0948B1588BEECBC16613142DF7F1C0EFF2`。
+
+
 > **v1.6.1 真实事故修订（优先阅读）**：v1.6.0 仅一次 `WM_SETTEXT` 就点保存。实际安装版首次打开模型时，通用保存框尚未完成初始化，把文件名重置为下载目录的默认名称（与已有文件同名），触发“确认另存为”；幕布隐藏了确认，但旧收集器把所有标题含“另存为”的窗口都当作路径选择框跳过，官方主窗被隐藏模态禁用而卡住。v1.6.1 的 `FillSaveDialogVerified` 重新定位 Edit、写入受控目标、用 `WM_GETTEXT` 精确回读并保持稳定 220ms；`CollectTransferDialogs` 单独保留“确认另存为/Confirm Save As”并安全选“否”，绝不覆盖默认目录文件；点击保存后等待受控文件落盘或保存框关闭，未受理则最多重试三次。原生 Button 的 `ClickControl` 用带超时同步 `BM_CLICK`，避免隐藏确认只排队不派发。另修复幕布隐藏的延迟版本/配置更新提示：`SweepOfficialNags` 现在扫描隐藏 #32770、先关闭已启用的提示并重试其子提示，避免增强主窗长期禁用。正式 v1.6.1 Shell 为 78,336 字节，SHA-256 `5398C0B8BE3FC8CDD0EFCEE31870B8223C248D98FD17C95B99596C7CAB194570`。以下正文保留 v1.6.0 设计与正体验证经过；保存写入与提示清理细节以本修订为准。
 
 
