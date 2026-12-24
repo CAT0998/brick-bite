@@ -148,7 +148,7 @@ namespace BrickBite.Shell
                 }
                 else { lock (sync) { if (managedOfficialPid == 0) managedOfficialPid = offs[0].Id; } }
                 List<Process> feats = FindProcesses(FeatureExe);
-                if (feats.Count == 0) StartApp(FeatureExe, "Brick Bite v1.3.2 功能版");
+                if (feats.Count == 0) StartApp(FeatureExe, "Brick Bite 增强工作区 " + EnhancedVersion + " 功能版");
             }
             catch (Exception ex) { Log("套壳启动组件失败 " + ex.Message); }
         }

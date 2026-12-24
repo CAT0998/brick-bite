@@ -28,10 +28,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 INSTALLER_SRC = HERE / "shell"
-VERSION = "1.6.2"
+VERSION = "1.7.0"
 PRODUCT = "Brick Bite Shell"
 DEFAULT_OUT = Path(r"D:\CAD_Workspace\11_installer\installer_dist\shell_formal")
-DEFAULT_FEATURE = Path(r"E:\bambu-test\feature-install")
+DEFAULT_FEATURE = Path(r"E:\bambu-v65-build\install-v65")
 DEFAULT_OFFICIAL = Path(r"E:\bambu-official-2.9.2.65")
 DEFAULT_SHELL = Path(r"D:\CAD_Workspace\10_opensource\shell\dist\BrickBite.Shell.exe")
 DEFAULT_SHELL_DOCS = Path(r"D:\CAD_Workspace\10_opensource\shell")

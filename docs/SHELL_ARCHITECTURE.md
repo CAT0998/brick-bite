@@ -1,5 +1,8 @@
 # Brick Bite 套壳架构：双进程、单向升级的双向工程同步
 
+> **v1.7.0 上游升级完成（最新）**：增强工作区不再使用回滚 `.62` 二进制，而是从官方稳定源码 `v02.09.02.65` 复制/下载到 `E:\bambu-v65-build\BambuStudio-02.09.02.65`，`git apply --check` 通过并应用 `brick_bite_bambu_02.09.02.62.patch`。用 D:\VS2022BuildTools MSVC14.44 + 现有 `bambu_deps` 完成 CMake VS17 x64 Release 配置；MSBuild 实际完整编译退出0（计时4113秒，包含中断续编），生成 `BambuStudio.dll` 92,118,528 B SHA-256 `12F61F71A3C55DEBAC7080871F0BF4712E384E6E4F6674ADF62906CD82C64207` 和 `bambu-studio.exe` 146,432 B version `02.09.02.65` SHA-256 `16D0B58F103AFEC99E88A596518B2959CFAFA6BE332B7D8F6A5EA261E7FB49F6`。新 DLL 内实测包含 Brick bite 参数/枚举标签；真实 UI 可选无/半宽/宽窄，P2S0.2/PETG同配方三次实际切片 G-code 对照：无→内墙仅0.22mm/7.14m/21.81g；半宽→0.125与0.22交替/6.87m/20.98g；宽窄→0.125与0.33等变化/7.36m/22.49g；详见 `release_evidence_v1.7.0` 与 `release_notes_v1.7.0.md`。新的 `.65` 增强版已通过套壳实际启动、自动导入tower与真实切片自动导出交官方同PID的集成验收；归属提示条与启动层自动显示 `.65`。最终 v1.7.0 Shell 83,968 B SHA-256 `45E8251618A110227B5A3B8F19454D71FB7BC90281B30145EC912BF872B14496`。下文 v1.6.x 为历史设计/修复记录；涉及 `.62` 增强路径/哈希的段落仅指旧版本。
+
+
 > **v1.6.2 交互提示/启动层修订**：`StartupOverlay` 现在是拉起进程前先显示的不透明全屏覆盖层，原生主窗在加载期保持隐藏；RouterTick 在两个主窗都可用时先 `CloseStartupCoverBeforeReveal` 再 `DoRouterSwitch`。原 `ClickThroughNotice`/TopMost 徽标由 `PluginPromptBar` 取代：`UpdateEnhancedPrompt` 每 tick 设位置/可见性，以跨进程 `GWLP_HWNDPARENT` 归属增强主窗并用 `GetWindow(GW_HWNDPREV)+SetWindowPos` 置于增强窗口正上方，不置顶于其它应用；内置开关 `Toggled` 写 `EnablePluginVersion` 并同步托盘，点击后 `ActivateWindow(routerFeature)` 归还键盘焦点。`FlowControl` 等 wxWidgets 按钮创建后再处理已知延迟提示：“同步打印机信息”安全取消迁移、“保存或丢弃修改值”丢弃隐藏旧视图临时预设；未识别/按钮未齐不永久标 answered。自动同步失败记录 `autoSyncFailedTitle` 防同标题风暴重试。正式 v1.6.2 Shell 为 83,968 B，SHA-256 `DEB5DBDFCC07555CA92874E614427A0948B1588BEECBC16613142DF7F1C0EFF2`。
 
 

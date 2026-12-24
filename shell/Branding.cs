@@ -30,7 +30,7 @@ namespace BrickBite.Shell
             catch { return fallback; }
         }
 
-        private static readonly string EnhancedVersion = ReadExeVersion(FeatureExe, "02.09.02.62");
+        private static readonly string EnhancedVersion = ReadExeVersion(FeatureExe, "02.09.02.65");
         private static readonly string OfficialVersion = ReadExeVersion(OfficialExe, "02.09.02.65");
 
         // Clickable bar that is a native owned window of the enhanced main window. It stays above

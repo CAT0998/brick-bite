@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
-INSTALLER_VERSION = "1.6.2"
+INSTALLER_VERSION = "1.7.0"
 PRODUCT_NAME = "Brick Bite Shell"
 APP_TITLE = "Brick Bite 砖砌套壳"
 PUBLISHER = "Brick Bite"

@@ -1,5 +1,8 @@
 # 跟随官方 Bambu Studio 升级：适配步骤、风险与回归矩阵
 
+> **v1.7.0 实践更新**：Brick Bite 已从回滚 `.62` DLL 升级为官方稳定源码 `v02.09.02.65` 的实际重编译增强版。可在新源码树 `git apply --check/apply` 后使用本机 VS2022BuildTools：CMake `-G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH=.../bambu_deps/usr/local -DBBL_RELEASE_TO_PUBLIC=1 -DSLIC3R_MSVC_PDB=OFF -DSLIC3R_BUILD_TESTS=OFF` 配置，再 MSBuild Release `/p:CL_MPCount=4..5`（本机约68分钟，内存低时1–2路；中断后先确认已有有效 `.lib` 与对象并留有足够清理/重编时间）。安装时 `cmake --install` 可能使用缓存 `CMAKE_INSTALL_PREFIX`，应先核对不要误写系统安装目录或先配置隔离prefix。新 `BambuStudio.dll` 为本地未签名，官方签名宿主保持原样。实际回归用同配方三份真实 G-code 对照 `brick_wall_mode=none/half/wide` 与内墙线宽，证据 `release_evidence_v1.7.0`；不能只凭版本号或 UI label 宣称算法生效。正文旧的“仅可回滚 .62”限制已被本轮取代。
+
+
 > 维护手册。本文实测证据以 v1.6流程试用构建 `4FB51663…` 为基线，同时纳入 brickbite-dual/src 截至 16:10 的正式编码增量（全局 `EnablePluginVersion`、`StartupOverlay`、隐藏内部弹窗、`ClickControl` 定向控件消息、`DismissFeatureStartupRecovery` 已写入源码；最终构建回归/仓库同步/发布由 root 后续完成）。通用安装器仍未完成。官方升级的目标是让**签名官方继续当宿主**、增强版继续只承担砖砌准备/预览；绝不把补丁 DLL 直接覆盖进新官方目录来“升级”。
 
 ## 1. 当前锁定的版本与证据
