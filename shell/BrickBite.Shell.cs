@@ -68,6 +68,8 @@ namespace BrickBite.Shell
         public static extern IntPtr SendMessageTimeoutStr(IntPtr h, uint msg, IntPtr wParam, string lParam, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
         public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+        [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern IntPtr SendMessageTimeoutText(IntPtr h, uint msg, IntPtr wParam, StringBuilder lParam, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
@@ -652,8 +654,10 @@ namespace BrickBite.Shell
             if (h == IntPtr.Zero || !Native.IsWindow(h)) return false;
             if (Native.Cls(h) == "Button")
             {
-                Native.PostMessage(h, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero);
-                return true;
+                // Synchronous for native buttons: a hidden modal confirmation must actually be
+                // dispatched (PostMessage can remain queued and leave the owning main window disabled).
+                IntPtr clickResult;
+                return Native.SendMessageTimeout(h, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero, 0x0002, 3500, out clickResult) != IntPtr.Zero;
             }
             Native.RECT r = Native.Box(h);
             Native.POINT p = new Native.POINT((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
@@ -739,47 +743,35 @@ namespace BrickBite.Shell
             }
             Log("保存对话框已出现 hwnd=0x" + dlg.ToInt64().ToString("X") + " title=" + Native.Text(dlg));
 
-            IntPtr edit = IntPtr.Zero, saveBtn = IntPtr.Zero;
-            Stopwatch controlWait = Stopwatch.StartNew();
-            while (controlWait.ElapsedMilliseconds < 6000)
-            {
-                Native.ShowWindow(dlg, 0);
-                edit = IntPtr.Zero; saveBtn = IntPtr.Zero;
-                Native.EnumChildWindows(dlg, delegate(IntPtr c, IntPtr l)
-                {
-                    if (!Native.SelfVisible(c)) return true;
-                    string cls = Native.Cls(c);
-                    if (cls == "Edit" && Native.GetDlgCtrlID(c) == 1001 && edit == IntPtr.Zero) edit = c;
-                    if (cls == "Button" && Native.GetDlgCtrlID(c) == 1 && Native.IsWindowEnabled(c))
-                    {
-                        string bt = Native.Text(c);
-                        if (bt.Contains("保存") || bt.ToLowerInvariant().Contains("save")) saveBtn = c;
-                    }
-                    return true;
-                }, IntPtr.Zero);
-                if (edit != IntPtr.Zero && saveBtn != IntPtr.Zero) break;
-                Thread.Sleep(15);
-            }
-            if (edit == IntPtr.Zero || saveBtn == IntPtr.Zero)
-            {
-                Log("导出失败：保存对话框里找不到文件名输入框或保存按钮 edit=" + edit + " save=" + saveBtn);
-                return null;
-            }
-            Native.ShowWindow(dlg, 0);
-            ActivateWindow(main);
-
             string name = "auto_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
             string dest = Path.Combine(autoDir, name + ".gcode.3mf");
             int n = 1;
             while (File.Exists(dest)) { dest = Path.Combine(autoDir, name + "_" + (++n) + ".gcode.3mf"); }
             IntPtr result;
-            Native.SendMessageTimeoutStr(edit, 0x000C /* WM_SETTEXT */, IntPtr.Zero, dest, 0x0002, 2500, out result);
-            Thread.Sleep(180);
-            if (!Native.PostMessage(saveBtn, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
+            bool submitted = false;
+            for (int submitTry = 1; submitTry <= 3 && !submitted; submitTry++)
             {
-                Native.SendMessageTimeout(saveBtn, 0x00F5, IntPtr.Zero, IntPtr.Zero, 0x0002, 1500, out result);
+                IntPtr edit, saveBtn; string actual;
+                if (!FillSaveDialogVerified(dlg, dest, out edit, out saveBtn, out actual))
+                {
+                    Log("导出失败：保存框路径回读校验失败（尝试 " + submitTry + "）actual「" + actual + "」expected「" + dest + "」；不会对非目标文件点保存");
+                    return null;
+                }
+                Native.ShowWindow(dlg, 0);
+                ActivateWindow(main);
+                if (!Native.PostMessage(saveBtn, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
+                    Native.SendMessageTimeout(saveBtn, 0x00F5, IntPtr.Zero, IntPtr.Zero, 0x0002, 1500, out result);
+                Log("隐藏切片保存框已回读确认目标并提交保存（第 " + submitTry + " 次）：" + dest);
+                Stopwatch accept = Stopwatch.StartNew();
+                while (accept.ElapsedMilliseconds < 1600)
+                {
+                    Thread.Sleep(8);
+                    HandleTransferDialogs(featurePid, "功能版切片导出", false, exportPrompts);
+                    if ((File.Exists(dest) && new FileInfo(dest).Length > 0) || !Native.IsWindow(dlg)) { submitted = true; break; }
+                }
+                if (!submitted) Log("导出：保存框未受理本次目标（仍停留在另存框），不采用默认文件名；准备重新填入并回读");
             }
-            Log("已在保存框填入 " + dest + " 并点击保存");
+            if (!submitted) { Log("导出失败：无法把切片保存到受控 auto 路径，已安全放弃；不会覆盖默认目录文件"); return null; }
 
             sw.Restart(); long lastSize = -1; DateTime stableSince = DateTime.MinValue;
             while (sw.ElapsedMilliseconds < 60000)
@@ -871,7 +863,10 @@ namespace BrickBite.Shell
         private bool SweepOfficialNags(int pid)
         {
             bool visible = false;
-            foreach (IntPtr h in TopWindowsOf(pid, true))
+            // Include hidden notices: while an internal transfer curtain is active a late update
+            // dialog may already have been hidden yet still disable the enhanced main window.
+            // It must be closed, not merely invisible, or the next import cannot complete.
+            foreach (IntPtr h in TopWindowsOf(pid, false))
             {
                 if (Native.Cls(h) != "#32770") continue;
                 string dt = Native.Text(h);
@@ -879,9 +874,11 @@ namespace BrickBite.Shell
                 visible = true;
                 bool announce;
                 lock (nagLock) { announce = announcedNags.Add(h); }
-                if (announce) Log("关闭原版启动提示：" + dt + " hwnd=" + h);
+                if (!Native.IsWindowEnabled(h)) continue; // owned by the other notice; close enabled one first, retry next tick
+                if (announce) Log("关闭原版/功能版启动提示：" + dt + " hwnd=" + h);
                 Native.ShowWindow(h, 0);
-                Native.PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
+                IntPtr closeResult;
+                Native.SendMessageTimeout(h, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero, 0x0002, 1200, out closeResult);
             }
             return visible;
         }

@@ -92,7 +92,10 @@ namespace BrickBite.Shell
                 if (title.Length == 0 || title == "Import SLA archive" || title == "BambuStudio - 设置" || title == "BambuStudio - Preferences") continue; // parked wx resource templates, not active prompts
                 if (IsNagTitle(title) || IsSendOwnedDialog(title)) continue;
                 string lowTitle = title.ToLowerInvariant();
-                if (title.Contains("另存为") || lowTitle.Contains("save as") || lowTitle.Contains("save sliced") || lowTitle.Contains("save file")) continue; // native path pickers handled explicitly
+                bool confirmSaveAsTitle = title == "确认另存为" || title == "Confirm Save As";
+                // The confirmation is a separate #32770 from the path picker. Keep it visible to this
+                // supervisor (though hidden by the curtain) so it can never block the main window silently.
+                if (!confirmSaveAsTitle && (title.Contains("另存为") || lowTitle.Contains("save as") || lowTitle.Contains("save sliced") || lowTitle.Contains("save file"))) continue;
                 TransferDialog d = new TransferDialog { Handle = h, Title = title };
                 StringBuilder body = new StringBuilder();
                 Native.EnumChildWindows(h, delegate(IntPtr ch, IntPtr l)
@@ -148,6 +151,81 @@ namespace BrickBite.Shell
             return false;
         }
 
+        private static string ReadControlText(IntPtr h)
+        {
+            if (h == IntPtr.Zero || !Native.IsWindow(h)) return "";
+            StringBuilder sb = new StringBuilder(4096);
+            IntPtr result;
+            Native.SendMessageTimeoutText(h, 0x000D /* WM_GETTEXT */, (IntPtr)sb.Capacity, sb, 0x0002, 1200, out result);
+            return sb.ToString();
+        }
+
+        private static bool FindSaveControls(IntPtr dlg, out IntPtr edit, out IntPtr saveBtn)
+        {
+            IntPtr foundEdit = IntPtr.Zero, foundSave = IntPtr.Zero;
+            Native.EnumChildWindows(dlg, delegate(IntPtr c, IntPtr l)
+            {
+                if (!Native.SelfVisible(c)) return true;
+                string cls = Native.Cls(c);
+                if (cls == "Edit" && Native.GetDlgCtrlID(c) == 1001 && foundEdit == IntPtr.Zero) foundEdit = c;
+                if (cls == "Button" && Native.GetDlgCtrlID(c) == 1 && Native.IsWindowEnabled(c))
+                {
+                    string bt = Native.Text(c);
+                    if (bt.Contains("保存") || bt.ToLowerInvariant().Contains("save")) foundSave = c;
+                }
+                return true;
+            }, IntPtr.Zero);
+            edit = foundEdit; saveBtn = foundSave;
+            return edit != IntPtr.Zero && saveBtn != IntPtr.Zero;
+        }
+
+        // A freshly shown common Save dialog may still be initializing and overwrite WM_SETTEXT with
+        // its default filename (e.g. a model already present in Downloads). Clicking Save then opens
+        // an overwrite prompt for the user's file. Fill, read back with WM_GETTEXT, and require the
+        // exact worker-owned destination to remain stable before pressing Save.
+        private bool FillSaveDialogVerified(IntPtr dlg, string dest, out IntPtr edit, out IntPtr saveBtn, out string actual)
+        {
+            edit = IntPtr.Zero; saveBtn = IntPtr.Zero; actual = "";
+            Stopwatch wait = Stopwatch.StartNew();
+            while (wait.ElapsedMilliseconds < 5000)
+            {
+                Native.ShowWindow(dlg, 0);
+                IntPtr e, b;
+                if (!FindSaveControls(dlg, out e, out b)) { Thread.Sleep(20); continue; }
+                edit = e; saveBtn = b;
+                IntPtr result;
+                Native.SendMessageTimeoutStr(edit, 0x000C /* WM_SETTEXT */, IntPtr.Zero, dest, 0x0002, 1500, out result);
+                Thread.Sleep(45);
+                actual = ReadControlText(edit);
+                if (actual == dest)
+                {
+                    bool stable = true;
+                    Stopwatch hold = Stopwatch.StartNew();
+                    while (hold.ElapsedMilliseconds < 220)
+                    {
+                        Thread.Sleep(25);
+                        if (!Native.IsWindow(edit) || ReadControlText(edit) != dest) { stable = false; break; }
+                    }
+                    if (stable && FindSaveControls(dlg, out edit, out saveBtn)) return true;
+                }
+                Thread.Sleep(25);
+            }
+            return false;
+        }
+
+        private static bool IsSaveAsConfirmation(string title, List<KeyValuePair<IntPtr, string>> buttons)
+        {
+            if (!(title == "确认另存为" || title == "Confirm Save As")) return false;
+            bool yes = false, no = false;
+            foreach (var b in buttons)
+            {
+                string c = ButtonCore(b.Value);
+                if (c == "是" || c.StartsWith("是(") || c.StartsWith("是（") || c == "Yes") yes = true;
+                if (c == "否" || c.StartsWith("否(") || c.StartsWith("否（") || c == "No") no = true;
+            }
+            return yes && no;
+        }
+
         // Returns the number of dialogs answered on this poll. Each native HWND is answered once.
         private int HandleTransferDialogs(int pid, string phase, bool discardDirty, HashSet<IntPtr> answered)
         {
@@ -159,6 +237,18 @@ namespace BrickBite.Shell
                 string lower = d.Title.ToLowerInvariant();
                 bool savePrompt = d.Title.StartsWith("Bambu Studio - 保存") || d.Title.StartsWith("Bambu Studio - Save") || ((d.Title.Contains("保存") || lower.Contains("save")) && d.Body.Contains("未保存"));
                 string chosen;
+                if (IsSaveAsConfirmation(d.Title, d.Buttons))
+                {
+                    answered.Add(d.Handle);
+                    Native.ShowWindow(d.Handle, 0);
+                    if (TryAnswerDialog(d, new[] { "否", "不覆盖", "No", "Don't overwrite" }, out chosen))
+                    {
+                        Log(phase + " 隐藏的另存确认[" + d.Title + "]按钮[" + DescribeDialogs(new List<TransferDialog> { d }) + "] → 安全选择「" + chosen + "」不覆盖非受控文件；回到保存框重新校验目标路径");
+                        acted++; continue;
+                    }
+                    Log(phase + " 另存确认缺少安全的「否」按钮，不自动确认；" + DescribeDialogs(new List<TransferDialog> { d }));
+                    continue;
+                }
                 if (d.Title.Contains("载入中") || lower.Contains("loading") || (d.Body.Contains("载入") && d.Buttons.Exists(delegate(KeyValuePair<IntPtr, string> b) { return ButtonCore(b.Value) == "取消"; })))
                 {
                     answered.Add(d.Handle);

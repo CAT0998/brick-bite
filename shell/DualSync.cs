@@ -150,44 +150,35 @@ namespace BrickBite.Shell
             if (dlg == IntPtr.Zero) return null;
             Log("官方另存为对话框 hwnd=0x" + dlg.ToInt64().ToString("X") + " title=" + Native.Text(dlg));
 
-            IntPtr edit = IntPtr.Zero, saveBtn = IntPtr.Zero;
-            Stopwatch controlWait = Stopwatch.StartNew();
-            while (controlWait.ElapsedMilliseconds < 6000)
-            {
-                Native.ShowWindow(dlg, 0); // Windows common dialog may re-show itself briefly while creating controls; keep it invisible
-                edit = IntPtr.Zero; saveBtn = IntPtr.Zero;
-                Native.EnumChildWindows(dlg, delegate(IntPtr c, IntPtr l)
-                {
-                    if (!Native.SelfVisible(c)) return true;
-                    string cls = Native.Cls(c);
-                    if (cls == "Edit" && Native.GetDlgCtrlID(c) == 1001 && edit == IntPtr.Zero) edit = c;
-                    if (cls == "Button" && Native.GetDlgCtrlID(c) == 1 && Native.IsWindowEnabled(c))
-                    {
-                        string bt = Native.Text(c);
-                        if (bt.Contains("保存") || bt.ToLowerInvariant().Contains("save")) saveBtn = c;
-                    }
-                    return true;
-                }, IntPtr.Zero);
-                if (edit != IntPtr.Zero && saveBtn != IntPtr.Zero) break;
-                Thread.Sleep(15);
-            }
-            if (edit == IntPtr.Zero || saveBtn == IntPtr.Zero)
-            {
-                Log("反向同步：官方另存为窗口缺少文件名输入框/保存按钮 edit=" + edit + " save=" + saveBtn);
-                return null;
-            }
-            Native.ShowWindow(dlg, 0);
-            ActivateWindow(main);
             IntPtr result;
-            Native.SendMessageTimeoutStr(edit, 0x000C /* WM_SETTEXT */, IntPtr.Zero, dest, 0x0002, 2500, out result);
-            Thread.Sleep(220);
-            if (!Native.PostMessage(saveBtn, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
-                Native.SendMessageTimeout(saveBtn, 0x00F5, IntPtr.Zero, IntPtr.Zero, 0x0002, 1500, out result);
-            Log("官方→功能版：正在另存主工程为 " + dest);
+            HashSet<IntPtr> exportAnswered = new HashSet<IntPtr>();
+            bool submitted = false;
+            for (int submitTry = 1; submitTry <= 3 && !submitted; submitTry++)
+            {
+                IntPtr edit, saveBtn; string actual;
+                if (!FillSaveDialogVerified(dlg, dest, out edit, out saveBtn, out actual))
+                {
+                    Log("反向同步：保存框路径回读校验失败（尝试 " + submitTry + "）actual「" + actual + "」expected「" + dest + "」；不会对非目标文件点保存");
+                    return null;
+                }
+                Native.ShowWindow(dlg, 0);
+                ActivateWindow(main);
+                if (!Native.PostMessage(saveBtn, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero))
+                    Native.SendMessageTimeout(saveBtn, 0x00F5, IntPtr.Zero, IntPtr.Zero, 0x0002, 1500, out result);
+                Log("官方→功能版：已在隐藏另存框回读确认目标后提交保存（第 " + submitTry + " 次）：" + dest);
+                Stopwatch accept = Stopwatch.StartNew();
+                while (accept.ElapsedMilliseconds < 1600)
+                {
+                    Thread.Sleep(8);
+                    HandleTransferDialogs(pid, "官方→功能版导出快照", false, exportAnswered);
+                    if ((File.Exists(dest) && new FileInfo(dest).Length > 0) || !Native.IsWindow(dlg)) { submitted = true; break; }
+                }
+                if (!submitted) Log("反向同步：保存框未受理本次目标（仍停留在另存框），不采用默认文件名；准备重新填入并回读");
+            }
+            if (!submitted) { Log("反向同步：无法把官方工程保存到受控快照路径，已安全放弃；不会覆盖用户默认目录文件"); return null; }
 
             Stopwatch sw = Stopwatch.StartNew();
             long lastSize = -1; DateTime stableSince = DateTime.MinValue; string why = "";
-            HashSet<IntPtr> exportAnswered = new HashSet<IntPtr>();
             while (sw.ElapsedMilliseconds < 25000)
             {
                 Thread.Sleep(8); // detect and hide internal prompts before a paint frame becomes visible

@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
-INSTALLER_VERSION = "1.6.0"
+INSTALLER_VERSION = "1.6.1"
 PRODUCT_NAME = "Brick Bite Shell"
 APP_TITLE = "Brick Bite 砖砌套壳"
 PUBLISHER = "Brick Bite"
@@ -610,17 +610,47 @@ def install_shell(
             backup = parent / f".{target.name}.brickbite-backup-{os.getpid()}"
             if backup.exists():
                 shutil.rmtree(backup)
-            os.replace(target, backup)
-        try:
-            os.replace(staging, target)
-            staging = None
-            final_moved = True
-        except Exception:
-            if backup is not None and backup.exists() and not target.exists():
-                os.replace(backup, target)
+            try:
+                os.replace(target, backup)
+            except PermissionError as e:
+                # Explorer's open-folder/directory handles block renaming the root even when
+                # no executable is running. Update program files in place and never touch
+                # runtime user data; a locked executable was already rejected before staging.
+                log(f"旧目录可写但不能整体改名（通常由资源管理器目录句柄占用，{e.winerror}）；采用保留用户数据的原地文件更新")
+                for item in list(staging.iterdir()):
+                    dst = target / item.name
+                    if item.name in ("auto", "project-sync", "brickbite_shell.log"):
+                        continue
+                    if dst.is_dir():
+                        shutil.rmtree(dst)
+                    elif dst.exists():
+                        os.unlink(dst)
+                    shutil.move(str(item), str(dst))
+                staging.rmdir()
+                staging = None
+                final_moved = True
                 backup = None
-            raise
+                log("原地更新完成：新程序文件和文档已就位，原有 auto/project-sync/log 未移动未删除")
+        if staging is not None:
+            try:
+                os.replace(staging, target)
+                staging = None
+                final_moved = True
+            except Exception:
+                if backup is not None and backup.exists() and not target.exists():
+                    os.replace(backup, target)
+                    backup = None
+                raise
         if backup is not None and backup.exists():
+            # Upgrading an installer-managed directory replaces only program files. Keep the
+            # user's generated slice handoff files, project snapshots and shell log instead of
+            # deleting them together with the previous program tree.
+            for runtime_name in ("auto", "project-sync", "brickbite_shell.log"):
+                carry = backup / runtime_name
+                destination = target / runtime_name
+                if carry.exists() and not destination.exists():
+                    shutil.move(str(carry), str(destination))
+                    log(f"升级保留用户运行数据：{destination}")
             shutil.rmtree(backup, ignore_errors=True)
             backup = None
         log("全部文件已通过 SHA-256 校验并写入安装目录。")

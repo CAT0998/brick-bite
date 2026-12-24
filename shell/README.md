@@ -1,4 +1,6 @@
-# Brick Bite Shell 正式版（v1.6.0）
+# Brick Bite Shell 正式版（v1.6.1）
+
+> v1.6.1 修复 v1.6.0 在实际首次保存时可能因通用保存框延迟初始化而采用默认文件名、触发隐藏“确认另存为”并阻塞官方窗口的问题。保存路径现在写入后回读并确认稳定；受控确认框会安全选择“否”而不覆盖用户文件，提交结果必须由目标文件落盘确认。详见 [v1.6.1 发布说明](../release_notes_v1.6.1.md)。
 
 **原版是主程序；Brick Bite 是加在原版工作流里的一个增强功能。** 本程序让官方签名 Bambu Studio 02.09.02.65 与回滚的 Brick Bite v1.3.2 增强工作区（Bambu Studio 02.09.02.62 + 砖砌走线插件）同时常驻、同步工程，但只在准备／预览砖砌操作时显示增强版，其余全部显示、操作原版。不修改官方签名、不绕过 TLS 或登录、不代点最终发送。
 
@@ -49,7 +51,7 @@ cd shell
 build.cmd
 ```
 
-产物 `dist\BrickBite.Shell.exe`，最终发布 76,288 B，SHA-256 `1D294CF83127A1C77607BF43EE8782197935EE6B73A93BE620EAF05E248F41B5`。目录请用纯 ASCII。INI 模板见 `BrickBite.Shell.ini.example`；支持相对路径、`%ENV%`、`BRICKBITE_OFFICIAL_EXE` / `BRICKBITE_FEATURE_EXE`。
+产物 `dist\BrickBite.Shell.exe`，v1.6.1 发布 78,336 B，SHA-256 `5398C0B8BE3FC8CDD0EFCEE31870B8223C248D98FD17C95B99596C7CAB194570`。目录请用纯 ASCII。INI 模板见 `BrickBite.Shell.ini.example`；支持相对路径、`%ENV%`、`BRICKBITE_OFFICIAL_EXE` / `BRICKBITE_FEATURE_EXE`。
 
 运行目录：`auto\` 功能版切片、`project-sync\` 官方纯工程快照、`brickbite_shell.log`。正式安装器会把完整回滚功能版、官方签名原版和官方签名联网插件装到独立目录，并生成 INI；无需手工复制。
 

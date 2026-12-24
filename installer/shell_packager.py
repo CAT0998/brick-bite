@@ -7,8 +7,8 @@ Uses the PySide6/PyInstaller interpreter:
 
 Outputs (default installer_dist\\shell_formal):
   payload.zip                              compressed verified component tree + SHA256 manifest
-  BrickBite.Shell-Setup-1.6.0.exe          standalone PySide6 one-file wizard/uninstaller
-  BrickBite.Shell-v1.6.0-Windows-x64.zip   release archive: installer EXE + side-by-side payload.zip
+  BrickBite.Shell-Setup-<version>.exe          standalone PySide6 one-file wizard/uninstaller
+  BrickBite.Shell-v<version>-Windows-x64.zip   release archive: installer EXE + side-by-side payload.zip
   release_manifest.json / SHA256SUMS.txt   hashes and build provenance
 Only writes installer_dist\\shell_formal and transient files under installer\\shell\\_pack_work.
 """
@@ -28,7 +28,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 INSTALLER_SRC = HERE / "shell"
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 PRODUCT = "Brick Bite Shell"
 DEFAULT_OUT = Path(r"D:\CAD_Workspace\11_installer\installer_dist\shell_formal")
 DEFAULT_FEATURE = Path(r"E:\bambu-test\feature-install")
@@ -220,9 +220,9 @@ def stage_embedded(args, payload_manifest, tee) -> tuple[Path, dict]:
     add(INSTALLER_SRC / "使用说明.md", "docs/使用说明.md", "docs/使用说明.md")
     add(INSTALLER_SRC / "assets" / "app.ico", "app.ico", "BrickBite.Shell.ico")
     docs_dir = Path(args.shell_docs_dir).parent / "docs"
-    release_notes = Path(args.shell_docs_dir).parent / "release_notes_v1.6.0.md"
+    release_notes = Path(args.shell_docs_dir).parent / ("release_notes_v" + VERSION + ".md")
     if release_notes.is_file():
-        add(release_notes, "docs/release_notes_v1.6.0.md", "docs/release_notes_v1.6.0.md")
+        add(release_notes, "docs/release_notes_v" + VERSION + ".md", "docs/release_notes_v" + VERSION + ".md")
     for doc_name in ("SHELL_ARCHITECTURE.md", "OFFICIAL_UPGRADES.md", "EXTENDING_FEATURES.md", "KNOWN-ISSUES.md"):
         docs_extra = docs_dir / doc_name
         if docs_extra.is_file(): add(docs_extra, "docs/" + doc_name, "docs/" + doc_name, optional=True)
