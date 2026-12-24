@@ -19,6 +19,9 @@ namespace BrickBite.Shell
         [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr h, int n);
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetWindowLongPtr(IntPtr h, int n, IntPtr v);
+        public delegate void WinEventDelegate(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint threadId, uint time);
+        [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventDelegate callback, uint pid, uint tid, uint flags);
+        [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr h);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -77,7 +80,6 @@ namespace BrickBite.Shell
     internal sealed partial class AutoHandoffContext
     {
         private static readonly string[] RouterTabs = { "准备", "预览", "设备", "项目", "校准", "耗材管理", "首页" };
-        private static readonly string[] FeatureTabs = { "准备", "预览" };
         private readonly List<ShellHotspot> routerSpots = new List<ShellHotspot>();
         private volatile int activeKind = 2; // 1 = official signed build, 2 = Brick Bite v1.3.2 feature build
         private IntPtr routerOfficial = IntPtr.Zero, routerFeature = IntPtr.Zero;
@@ -163,8 +165,7 @@ namespace BrickBite.Shell
 
         private static bool IsFeatureTab(string title)
         {
-            foreach (string s in FeatureTabs) if (s == title) return true;
-            return false;
+            return FeatureRegistry.OwnsWorkspace(title);
         }
 
         private static void SetRouterToolWindow(IntPtr h, bool on)
@@ -232,13 +233,7 @@ namespace BrickBite.Shell
             if (Native.IsIconic(A)) Native.ShowWindow(A, 9); else Native.ShowWindow(A, 5);
             RouteNative.SetWindowPos(A, IntPtr.Zero, 0, 0, 0, 0, RouteNative.SWP_NOMOVE | RouteNative.SWP_NOSIZE | RouteNative.SWP_NOZORDER | RouteNative.SWP_NOACTIVATE);
             SyncRouterGeometry(A, B);
-            Native.SetForegroundWindow(A);
-            if (Native.GetForegroundWindow() != A)
-            {
-                Native.keybd_event(0x12, 0, 0, UIntPtr.Zero);
-                Native.SetForegroundWindow(A);
-                Native.keybd_event(0x12, 0, 2, UIntPtr.Zero);
-            }
+            ActivateWindow(A); // thread-input attachment if needed; no global mouse/keyboard events
         }
 
         private static void SyncRouterGeometry(IntPtr source, IntPtr target)
@@ -330,6 +325,7 @@ namespace BrickBite.Shell
         {
             if (!routerReady || stopping) return;
             RefreshRouterWindows();
+            if (routerFeaturePid != 0) DismissFeatureStartupRecovery(routerFeaturePid);
             if (routerOfficialPid == 0 || routerFeaturePid == 0) return;
             SweepOfficialNags(routerOfficialPid);
             SweepOfficialNags(routerFeaturePid);
@@ -339,10 +335,11 @@ namespace BrickBite.Shell
             if (!routerEverSwitched)
             {
                 routerEverSwitched = true;
-                activeKind = 2; // the shell opens in our Prepare/Preview workspace
-                A = routerFeature; B = routerOfficial;
+                // 原版是主程序：启动先显示官方首页/在线模型。增强版常驻后台，只有进入砖砌工作区才显示。
+                activeKind = 1;
+                A = routerOfficial; B = routerFeature;
                 DoRouterSwitch();
-                ClickRouterTab(routerFeature, "准备");
+                Log("启动显示官方原版首页；已启用 Brick Bite 插件的增强工作区在后台待命");
             }
             // A worker can request the signed UI (activeKind=1) before it starts waiting for that
             // window. Present the requested side here; merely setting the field is not enough when
@@ -352,7 +349,10 @@ namespace BrickBite.Shell
             SetRouterToolWindow(A, false);
             if (Native.IsIconic(A) || !Native.IsWindowVisible(A)) { HideRouterSpots(); return; }
             SyncRouterGeometry(A, B);
+            MaintainEnhancedIdentity();
+            UpdateStartupNotice();
             UpdateRouterSpots(A);
+            PollOfficialProjectForAutoImport();
             string state = "active=" + (activeKind == 1 ? "official" : "feature") + " officialPid=" + routerOfficialPid + " featurePid=" + routerFeaturePid
                 + " rect=[" + Native.Box(A).L + "," + Native.Box(A).T + " " + Native.Box(A).Width + "x" + Native.Box(A).Height + "] spots=" + routerSpots.FindAll(delegate(ShellHotspot f) { return f.Visible; }).Count;
             if (state != routerLastState) { routerLastState = state; Log("套壳状态 " + state); }

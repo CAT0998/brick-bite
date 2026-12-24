@@ -8,3 +8,8 @@ OfficialExe=E:\bambu-official-2.9.2.65\bambu-studio.exe
 
 # Rolled-back Brick Bite v1.3.2 patched build (Prepare/Preview + slicing only)
 FeatureExe=E:\bambu-test\feature-install\bambu-studio.exe
+
+# true  = official signed host + enhanced Brick Bite Prepare/Preview workspace
+# false = pure official original only (no feature process, hook, badge or sync)
+# Tray menu also toggles this value; changes take effect at next clean start.
+EnablePluginVersion=true

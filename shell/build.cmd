@@ -6,7 +6,7 @@ pushd "%~dp0"
 if not exist dist mkdir dist
 "%CSC%" /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 ^
   /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll ^
-  /out:dist\BrickBite.Shell.exe BrickBite.Shell.cs ShellRouter.cs ShellConfig.cs DualSync.cs
+  /out:dist\BrickBite.Shell.exe BrickBite.Shell.cs ShellRouter.cs ShellConfig.cs DualSync.cs FlowControl.cs Branding.cs FeatureRegistry.cs
 if errorlevel 1 (echo Build FAILED & popd & exit /b 1)
 echo Built dist\BrickBite.Shell.exe
 popd

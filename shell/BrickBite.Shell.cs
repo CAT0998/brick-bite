@@ -46,6 +46,7 @@ namespace BrickBite.Shell
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, StringBuilder sb, int max);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextLengthW(IntPtr h);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SetWindowTextW(IntPtr h, string text);
         [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
         [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
         [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
@@ -56,7 +57,7 @@ namespace BrickBite.Shell
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
-        [DllImport("user32.dll")] public static extern uint GetCurrentThreadId();
+        [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
         [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
         [DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SetWindowsHookEx(int idHook, HookProc lpfn, IntPtr hMod, uint dwThreadId);
         [DllImport("user32.dll", SetLastError = true)] public static extern bool UnhookWindowsHookEx(IntPtr hhk);
@@ -69,9 +70,7 @@ namespace BrickBite.Shell
         public static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
         [DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr wParam, IntPtr lParam);
 
-        [DllImport("user32.dll", SetLastError = true)] public static extern bool SetCursorPos(int x, int y);
-        [DllImport("user32.dll", SetLastError = true)] public static extern bool GetCursorPos(out POINT p);
-        [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
+        [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
         [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extraInfo);
 
         public static string Text(IntPtr h)
@@ -92,12 +91,15 @@ namespace BrickBite.Shell
         public static RECT Box(IntPtr h) { RECT r; GetWindowRect(h, out r); return r; }
         public static bool Contains(RECT r, int x, int y) { return x >= r.Left && x <= r.Right && y >= r.Top && y <= r.Bottom; }
         public static bool IsDialog(IntPtr h) { return Cls(h) == "#32770"; }
+        // Own WS_VISIBLE bit only: unlike IsWindowVisible this stays true for children of a hidden dialog.
+        public static bool SelfVisible(IntPtr h) { return (RouteNative.GetWindowLongPtr(h, -16).ToInt64() & 0x10000000L) != 0; }
     }
 
     internal sealed class Target
     {
         public string Kind, Action;
         public Native.RECT Rect;
+        public IntPtr Hwnd;
     }
 
     internal sealed class Snapshot
@@ -120,6 +122,8 @@ namespace BrickBite.Shell
         public string PrintLabel = "";
         public Native.RECT PrintRect;
         public Native.RECT ArrowRect;
+        public IntPtr PrintHandle = IntPtr.Zero;
+        public IntPtr ArrowHandle = IntPtr.Zero;
         public bool HasPrint { get { return PrintLabel.Length > 0 && PrintRect.Width > 0; } }
         public bool PrintEnabled;
         public bool ArrowEnabled;
@@ -148,6 +152,8 @@ namespace BrickBite.Shell
         private Form pump;
         private NotifyIcon tray;
         private ContextMenuStrip trayMenu;
+        private ToolStripMenuItem pluginToggleItem;
+        private bool enhancedFeatureEnabled = true;
         private System.Windows.Forms.Timer timer;
         private IntPtr hookHandle = IntPtr.Zero;
         private Native.HookProc hookProc;
@@ -307,6 +313,7 @@ namespace BrickBite.Shell
             try
             {
                 if (stopping) return;
+                try { UpdateStartupNotice(); } catch { }
                 try { RouterTick(); }
                 catch (Exception rex) { Log("路由异常 " + rex.Message); }
                 int watchingOfficial;
@@ -421,12 +428,18 @@ namespace BrickBite.Shell
 
         public void Start()
         {
-            ShellConfig.EnsureSingleInstanceProfiles();
+            enhancedFeatureEnabled = ShellConfig.Bool("EnablePluginVersion", true);
+            if (enhancedFeatureEnabled) ShellConfig.EnsureSingleInstanceProfiles();
             Log("========== BrickBite Shell 启动 ==========");
             foreach (string cfgNote in ShellConfig.Notes) Log("配置 " + cfgNote);
+            Log("插件版本开关 EnablePluginVersion=" + (enhancedFeatureEnabled ? "true（增强准备/预览 + 官方宿主）" : "false（纯官方原版模式；不启动增强版）"));
             Log("功能版=" + FeatureExe + "；原版=" + OfficialExe + "；输出=" + autoDir);
-            worker = new Thread(WorkerLoop);
-            worker.IsBackground = true; worker.Name = "ShellSyncWorker"; worker.Start();
+            if (enhancedFeatureEnabled)
+            {
+                InitializeDialogCurtain();
+                worker = new Thread(WorkerLoop);
+                worker.IsBackground = true; worker.Name = "ShellSyncWorker"; worker.Start();
+            }
 
             pump = new Form();
             pump.Text = "BrickBite Shell";
@@ -439,22 +452,37 @@ namespace BrickBite.Shell
 
             tray = new NotifyIcon();
             tray.Icon = SystemIcons.Application;
-            tray.Text = "Brick Bite 双向同步套壳（双进程常驻 · 仅切换显示）";
+            tray.Text = enhancedFeatureEnabled ? ("Brick Bite 已启用插件｜增强版 " + EnhancedVersion) : "Brick Bite 纯原版模式（插件版本已关闭）";
             trayMenu = new ContextMenuStrip();
-            trayMenu.Items.Add("显示功能版（准备 / 预览）", null, delegate { ShowFeatureTab("准备"); });
-            trayMenu.Items.Add("显示官方版（设备 / 其它界面）", null, delegate { ShowOfficialTab("设备"); });
-            trayMenu.Items.Add("显示官方首页 / 在线模型", null, delegate { ShowOfficialTab("首页"); });
+            pluginToggleItem = new ToolStripMenuItem("启用 Brick Bite 插件版本（保存设置，下次干净启动生效）");
+            pluginToggleItem.Checked = enhancedFeatureEnabled;
+            pluginToggleItem.Click += delegate
+            {
+                bool next = !ShellConfig.Bool("EnablePluginVersion", true);
+                ShellConfig.PersistBool("EnablePluginVersion", next);
+                pluginToggleItem.Checked = next;
+                Log("托盘开关：EnablePluginVersion=" + (next ? "true" : "false") + "；保存到配置，下次干净启动生效，当前运行不中途切换");
+                try { tray.ShowBalloonTip(3500, "Brick Bite 插件版本开关", next ? "已保存：下次启动启用增强版；当前运行保持不变。" : "已保存：下次启动仅运行官方原版；当前运行保持不变。", ToolTipIcon.Info); } catch { }
+            };
+            trayMenu.Items.Add(pluginToggleItem);
             trayMenu.Items.Add(new ToolStripSeparator());
-            trayMenu.Items.Add("立即导出当前切片并交给原版", null, delegate { EnqueueAuto("托盘菜单"); });
-            trayMenu.Items.Add("暂停 / 恢复同步", null, delegate { paused = !paused; cache = new Snapshot(); sawBusy = false; Log(paused ? "已暂停" : "已恢复"); });
-            trayMenu.Items.Add(new ToolStripSeparator());
-            trayMenu.Items.Add("打开交接文件目录", null, delegate { try { Process.Start("explorer.exe", "\"" + autoDir + "\""); } catch { } });
-            trayMenu.Items.Add("打开工程同步目录", null, delegate { try { Process.Start("explorer.exe", "\"" + projectSyncDir + "\""); } catch { } });
-            trayMenu.Items.Add("打开套壳日志", null, delegate { try { Process.Start("notepad.exe", "\"" + logPath + "\""); } catch { } });
-            trayMenu.Items.Add(new ToolStripSeparator());
-            trayMenu.Items.Add("退出 Brick Bite 套壳", null, delegate { Shutdown(); });
+            if (enhancedFeatureEnabled)
+            {
+                trayMenu.Items.Add("显示功能版（准备 / 预览）", null, delegate { ShowFeatureTab("准备"); });
+                trayMenu.Items.Add("显示官方版（设备 / 其它界面）", null, delegate { ShowOfficialTab("设备"); });
+                trayMenu.Items.Add("显示官方首页 / 在线模型", null, delegate { ShowOfficialTab("首页"); });
+                trayMenu.Items.Add(new ToolStripSeparator());
+                trayMenu.Items.Add("立即导出当前切片并交给原版", null, delegate { EnqueueAuto("托盘菜单"); });
+                trayMenu.Items.Add("暂停 / 恢复同步", null, delegate { paused = !paused; cache = new Snapshot(); sawBusy = false; Log(paused ? "已暂停" : "已恢复"); });
+                trayMenu.Items.Add(new ToolStripSeparator());
+                trayMenu.Items.Add("打开交接文件目录", null, delegate { try { Process.Start("explorer.exe", "\"" + autoDir + "\""); } catch { } });
+                trayMenu.Items.Add("打开工程同步目录", null, delegate { try { Process.Start("explorer.exe", "\"" + projectSyncDir + "\""); } catch { } });
+                trayMenu.Items.Add("打开套壳日志", null, delegate { try { Process.Start("notepad.exe", "\"" + logPath + "\""); } catch { } });
+                trayMenu.Items.Add(new ToolStripSeparator());
+            }
+            trayMenu.Items.Add("退出 Brick Bite 套壳（原版程序保持运行）", null, delegate { Shutdown(); });
             tray.ContextMenuStrip = trayMenu;
-            tray.DoubleClick += delegate { ShowFeatureTab("准备"); };
+            if (enhancedFeatureEnabled) tray.DoubleClick += delegate { ShowFeatureTab("准备"); };
             tray.Visible = true;
 
             timer = new System.Windows.Forms.Timer();
@@ -462,11 +490,19 @@ namespace BrickBite.Shell
             timer.Tick += delegate { Tick(); };
             timer.Start();
 
+            if (!enhancedFeatureEnabled)
+            {
+                Log("纯原版模式：不启动增强版、不安装鼠标钩子、不设透明热区、不显示增强徽标/启动叠层、不做自动同步");
+                StartStockOfficialOnly();
+                return;
+            }
+
             hookProc = new Native.HookProc(HookCallback);
             hookHandle = Native.SetWindowsHookEx(14 /* WH_MOUSE_LL */, hookProc, Native.GetModuleHandle(null), 0);
             if (hookHandle == IntPtr.Zero) Log("错误：安装鼠标低级钩子失败 Win32=" + Marshal.GetLastWin32Error());
             else Log("鼠标低级钩子已安装，等待功能版切片或发送点击");
             InitializeRouter();
+            InitializeBranding();
         }
 
         private void Shutdown()
@@ -477,6 +513,8 @@ namespace BrickBite.Shell
             hookHandle = IntPtr.Zero;
             try { if (timer != null) { timer.Stop(); timer.Dispose(); } } catch { }
             try { ShutdownRouter(); } catch { }
+            try { ShutdownBranding(); } catch { }
+            try { ShutdownDialogCurtain(); } catch { }
             try { if (tray != null) { tray.Visible = false; tray.Dispose(); } } catch { }
             jobReady.Set();
             Log("BrickBite Shell 退出");
@@ -489,6 +527,8 @@ namespace BrickBite.Shell
             jobReady.Set();
             try { if (hookHandle != IntPtr.Zero) Native.UnhookWindowsHookEx(hookHandle); } catch { }
             try { ShutdownRouter(); } catch { }
+            try { ShutdownBranding(); } catch { }
+            try { ShutdownDialogCurtain(); } catch { }
             try { if (tray != null) tray.Dispose(); } catch { }
         }
 
@@ -518,8 +558,9 @@ namespace BrickBite.Shell
             if (path == null) { Log("自动任务失败：未取得有效切片文件"); return; }
             lock (sync) { latestExport = path; latestExportGen = job.Generation; }
             Log("自动导出成功：" + path + " (" + new FileInfo(path).Length + " 字节)");
-            int official = HandoffFile(path);
-            if (official != 0) Log("自动任务完成：切片已交原版 pid=" + official + "，等待用户在原版确认");
+            // 数据交接只在后台发生：保持功能版预览可见，官方原地接收，不抢焦点/不改显示窗口。
+            int official = HandoffFile(path, false);
+            if (official != 0) Log("自动任务完成：切片已由原版 pid=" + official + " 在后台原地载入；屏幕继续显示功能版预览");
         }
 
         private void RunAction(Job job)
@@ -553,8 +594,16 @@ namespace BrickBite.Shell
             }
             else Log("复用已打开该切片的原版 pid=" + official);
             bool ok = InvokeOfficialAction(official, job.Action);
-            if (ok) Log("转交任务完成：原版已点「" + job.Action + "」");
-            else Log("转交任务未完成：原版「" + job.Action + "」未成功触发，请查看日志和屏幕");
+            if (ok)
+            {
+                Log("转交任务已发起：原版已点「" + job.Action + "」，等待用户在原版确认或取消");
+                MonitorOfficialActionView(official, job.FeaturePid, job.Action);
+            }
+            else
+            {
+                Log("转交任务未完成：原版「" + job.Action + "」未成功触发，返回功能版并查看日志");
+                activeKind = 2;
+            }
         }
 
         private static bool IsOfficialAlive(int pid)
@@ -581,27 +630,40 @@ namespace BrickBite.Shell
             Native.SetForegroundWindow(h);
             Thread.Sleep(100);
             if (Native.GetForegroundWindow() == h) return true;
-            // Foreground lock workaround used by Switcher v3: one synthetic ALT tap.
-            Native.keybd_event(0x12, 0, 0, UIntPtr.Zero);
+            // Foreground-lock workaround via thread input attachment; no synthetic keyboard or mouse.
+            IntPtr fgWin = Native.GetForegroundWindow();
+            uint fgPid, thisPid;
+            uint me = Native.GetCurrentThreadId();
+            uint targetThread = h == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(h, out thisPid);
+            uint fgThread = fgWin == IntPtr.Zero ? 0 : Native.GetWindowThreadProcessId(fgWin, out fgPid);
+            if (fgThread != 0) Native.AttachThreadInput(me, fgThread, true);
+            if (targetThread != 0) Native.AttachThreadInput(me, targetThread, true);
             Native.SetForegroundWindow(h);
-            Native.keybd_event(0x12, 0, 2, UIntPtr.Zero);
+            if (targetThread != 0) Native.AttachThreadInput(me, targetThread, false);
+            if (fgThread != 0) Native.AttachThreadInput(me, fgThread, false);
             Thread.Sleep(160);
             return Native.GetForegroundWindow() == h;
         }
 
-        private static void MouseClick(int x, int y)
+        // Targeted window-message activation of a real child control. Never moves the system cursor
+        // or injects global mouse events. Works for native buttons and Bambu's wxWindow tab/button controls.
+        private static bool ClickControl(IntPtr h)
         {
-            Native.POINT cur;
-            Native.GetCursorPos(out cur);
-            for (int i = 1; i <= 5; i++)
+            if (h == IntPtr.Zero || !Native.IsWindow(h)) return false;
+            if (Native.Cls(h) == "Button")
             {
-                Native.SetCursorPos(cur.X + (x - cur.X) * i / 5, cur.Y + (y - cur.Y) * i / 5);
-                Thread.Sleep(18);
+                Native.PostMessage(h, 0x00F5 /* BM_CLICK */, IntPtr.Zero, IntPtr.Zero);
+                return true;
             }
-            Thread.Sleep(80);
-            Native.mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
-            Thread.Sleep(65);
-            Native.mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            Native.RECT r = Native.Box(h);
+            Native.POINT p = new Native.POINT((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+            Native.ScreenToClient(h, ref p);
+            IntPtr lp = (IntPtr)(((p.Y & 0xFFFF) << 16) | (p.X & 0xFFFF));
+            bool ok = Native.PostMessage(h, 0x0200 /* WM_MOUSEMOVE */, IntPtr.Zero, lp);
+            ok = Native.PostMessage(h, 0x0201 /* WM_LBUTTONDOWN */, (IntPtr)1, lp) && ok;
+            Thread.Sleep(45);
+            ok = Native.PostMessage(h, 0x0202 /* WM_LBUTTONUP */, IntPtr.Zero, lp) && ok;
+            return ok;
         }
 
         private static void TapKey(byte vk, byte scan) { Native.keybd_event(vk, scan, 0, UIntPtr.Zero); Thread.Sleep(55); Native.keybd_event(vk, scan, 2, UIntPtr.Zero); }
@@ -627,8 +689,7 @@ namespace BrickBite.Shell
                 IntPtr main = FindMainWindow(featurePid);
                 if (main != IntPtr.Zero)
                 {
-                    Native.RECT mr = Native.Box(main);
-                    MouseClick(mr.Left + mr.Width / 3, mr.Top + 15);
+                    ActivateWindow(main); // refocus main window to dismiss a lingering non-native popup; no pointer input
                 }
                 Thread.Sleep(250);
             }
@@ -641,12 +702,13 @@ namespace BrickBite.Shell
             IntPtr main = FindMainWindow(featurePid);
             if (main == IntPtr.Zero) { Log("导出失败：未找到功能版主窗口"); return null; }
 
+            BeginInternalDialogSuppression(featurePid, 75000);
+            try {
             DismissFeaturePopup(featurePid);
             if (!ActivateWindow(main)) Log("警告：未能确认功能版为前台，仍尝试发送 Ctrl+G");
             // Ctrl+G is handled by the preview workspace. An action click may originate on Prepare.
             if (ClickRouterTab(main, "预览")) { Thread.Sleep(650); ActivateWindow(main); }
             Thread.Sleep(220);
-            Native.POINT before; Native.GetCursorPos(out before);
             // Ctrl+G is the feature build's real accelerator for Export plate sliced file.
             Native.keybd_event(0x11, 0, 0, UIntPtr.Zero); Thread.Sleep(65);
             Native.keybd_event(0x47, 0, 0, UIntPtr.Zero); Thread.Sleep(80);
@@ -655,10 +717,12 @@ namespace BrickBite.Shell
 
             IntPtr dlg = IntPtr.Zero;
             Stopwatch sw = Stopwatch.StartNew();
+            HashSet<IntPtr> exportPrompts = new HashSet<IntPtr>();
             while (sw.ElapsedMilliseconds < 6000)
             {
-                Thread.Sleep(100);
-                foreach (IntPtr h in TopWindowsOf(featurePid, true))
+                Thread.Sleep(5);
+                HandleTransferDialogs(featurePid, "功能版切片导出", false, exportPrompts);
+                foreach (IntPtr h in TopWindowsOf(featurePid, false))
                 {
                     if (Native.IsDialog(h) && Native.IsWindowEnabled(h))
                     {
@@ -676,23 +740,33 @@ namespace BrickBite.Shell
             Log("保存对话框已出现 hwnd=0x" + dlg.ToInt64().ToString("X") + " title=" + Native.Text(dlg));
 
             IntPtr edit = IntPtr.Zero, saveBtn = IntPtr.Zero;
-            Native.EnumChildWindows(dlg, delegate(IntPtr c, IntPtr l)
+            Stopwatch controlWait = Stopwatch.StartNew();
+            while (controlWait.ElapsedMilliseconds < 6000)
             {
-                if (!Native.IsWindowVisible(c)) return true;
-                string cls = Native.Cls(c);
-                if (cls == "Edit" && Native.GetDlgCtrlID(c) == 1001 && edit == IntPtr.Zero) edit = c;
-                if (cls == "Button" && Native.GetDlgCtrlID(c) == 1 && Native.IsWindowEnabled(c))
+                Native.ShowWindow(dlg, 0);
+                edit = IntPtr.Zero; saveBtn = IntPtr.Zero;
+                Native.EnumChildWindows(dlg, delegate(IntPtr c, IntPtr l)
                 {
-                    string bt = Native.Text(c);
-                    if (bt.Contains("保存") || bt.ToLowerInvariant().Contains("save")) saveBtn = c;
-                }
-                return true;
-            }, IntPtr.Zero);
+                    if (!Native.SelfVisible(c)) return true;
+                    string cls = Native.Cls(c);
+                    if (cls == "Edit" && Native.GetDlgCtrlID(c) == 1001 && edit == IntPtr.Zero) edit = c;
+                    if (cls == "Button" && Native.GetDlgCtrlID(c) == 1 && Native.IsWindowEnabled(c))
+                    {
+                        string bt = Native.Text(c);
+                        if (bt.Contains("保存") || bt.ToLowerInvariant().Contains("save")) saveBtn = c;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                if (edit != IntPtr.Zero && saveBtn != IntPtr.Zero) break;
+                Thread.Sleep(15);
+            }
             if (edit == IntPtr.Zero || saveBtn == IntPtr.Zero)
             {
                 Log("导出失败：保存对话框里找不到文件名输入框或保存按钮 edit=" + edit + " save=" + saveBtn);
                 return null;
             }
+            Native.ShowWindow(dlg, 0);
+            ActivateWindow(main);
 
             string name = "auto_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff");
             string dest = Path.Combine(autoDir, name + ".gcode.3mf");
@@ -710,7 +784,8 @@ namespace BrickBite.Shell
             sw.Restart(); long lastSize = -1; DateTime stableSince = DateTime.MinValue;
             while (sw.ElapsedMilliseconds < 60000)
             {
-                Thread.Sleep(150);
+                Thread.Sleep(8);
+                HandleTransferDialogs(featurePid, "功能版切片导出", false, exportPrompts);
                 if (File.Exists(dest))
                 {
                     long len = new FileInfo(dest).Length;
@@ -726,7 +801,9 @@ namespace BrickBite.Shell
                 }
             }
             Log("导出等待超时 dest=" + dest + " exists=" + File.Exists(dest));
+            LogTransferTimeout("功能版切片导出", featurePid, "导出当前切片受超时保护");
             return null;
+            } finally { EndInternalDialogSuppression(featurePid); }
         }
 
         private static bool ValidateSlicedFile(string path, out string why)
@@ -782,10 +859,10 @@ namespace BrickBite.Shell
             catch (Exception ex) { Log("关闭上一原版实例异常 " + ex.Message); }
         }
 
-        private int HandoffFile(string path)
+        private int HandoffFile(string path, bool revealOfficial = true)
         {
             // 真正并发：官方实例保持同一 PID，只通过它的单实例消息通道原地载入新切片。
-            return ImportSliceInPlace(path);
+            return ImportSliceInPlace(path, revealOfficial);
         }
 
         // Close only the known update/configuration notices of the official instance we launched.
@@ -803,6 +880,7 @@ namespace BrickBite.Shell
                 bool announce;
                 lock (nagLock) { announce = announcedNags.Add(h); }
                 if (announce) Log("关闭原版启动提示：" + dt + " hwnd=" + h);
+                Native.ShowWindow(h, 0);
                 Native.PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
             }
             return visible;
@@ -887,7 +965,7 @@ namespace BrickBite.Shell
                 if (IsAction(t) && r.Width >= 45 && r.Height >= 16)
                 {
                     v.Buttons.Add(new KeyValuePair<string, Native.RECT>(t, r));
-                    if (t == "打印单盘" || v.PrintLabel.Length == 0) { v.PrintLabel = t; v.PrintRect = r; v.PrintEnabled = Native.IsWindowEnabled(h); }
+                    if (t == "打印单盘" || v.PrintLabel.Length == 0) { v.PrintLabel = t; v.PrintRect = r; v.PrintEnabled = Native.IsWindowEnabled(h); v.PrintHandle = h; }
                 }
                 else if (t.Length == 0 && r.Width >= 16 && r.Width <= 40 && r.Height >= 16 && r.Height <= 40)
                     blanks.Add(new KeyValuePair<IntPtr, Native.RECT>(h, r));
@@ -901,11 +979,11 @@ namespace BrickBite.Shell
                     Native.RECT r = b.Value;
                     if (Math.Abs(r.Top - v.PrintRect.Top) > 4 || Math.Abs(r.Height - v.PrintRect.Height) > 4) continue;
                     int gap = v.PrintRect.Left - r.Right;
-                    if (gap >= -2 && gap <= 16 && gap < bestGap) { bestGap = gap; best = r; v.ArrowEnabled = Native.IsWindowEnabled(b.Key); }
+                    if (gap >= -2 && gap <= 16 && gap < bestGap) { bestGap = gap; best = r; v.ArrowEnabled = Native.IsWindowEnabled(b.Key); v.ArrowHandle = b.Key; }
                 }
                 if (bestGap == int.MaxValue)
                 {
-                    best.Left = v.PrintRect.Left - 26; best.Right = v.PrintRect.Left - 2; best.Top = v.PrintRect.Top; best.Bottom = v.PrintRect.Bottom; v.ArrowEnabled = true;
+                    best.Left = v.PrintRect.Left - 26; best.Right = v.PrintRect.Left - 2; best.Top = v.PrintRect.Top; best.Bottom = v.PrintRect.Bottom; v.ArrowEnabled = true; v.ArrowHandle = IntPtr.Zero;
                 }
                 v.ArrowRect = best;
             }
@@ -961,7 +1039,7 @@ namespace BrickBite.Shell
                         if (CleanLabel(Native.Text(ch)) == action)
                         {
                             Native.RECT cr = Native.Box(ch);
-                            if (cr.Width >= 40 && cr.Height >= 15) { found = new Target { Action = action, Rect = cr }; return false; }
+                            if (cr.Width >= 40 && cr.Height >= 15) { found = new Target { Action = action, Rect = cr, Hwnd = ch }; return false; }
                         }
                         return true;
                     }, IntPtr.Zero);
@@ -1014,8 +1092,9 @@ namespace BrickBite.Shell
                     if (v == null || !v.HasPrint) { Log("原版下拉前窗口不可用"); return false; }
                     if (!v.ArrowEnabled) { Log("原版下拉箭头不可用，无法选择「" + action + "」"); return false; }
                     int ax = (v.ArrowRect.Left + v.ArrowRect.Right) / 2, ay = (v.ArrowRect.Top + v.ArrowRect.Bottom) / 2;
-                    Log("原版打开打印下拉菜单 @ " + ax + "," + ay + "（当前主按钮「" + v.PrintLabel + "」，第 " + openTry + " 次）");
-                    MouseClick(ax, ay);
+                    if (v.ArrowHandle == IntPtr.Zero) { Log("原版下拉箭头没有可定向发送消息的控件句柄，停止自动操作"); return false; }
+                    Log("程序化打开原版打印下拉菜单 hwnd=0x" + v.ArrowHandle.ToInt64().ToString("X") + "（当前主按钮「" + v.PrintLabel + "」，第 " + openTry + " 次，无全局鼠标输入）");
+                    ClickControl(v.ArrowHandle);
                     row = FindOfficialRow(pid, main, v.PrintRect, action, 2800, out popup);
                     if (row == null)
                     {
@@ -1026,7 +1105,7 @@ namespace BrickBite.Shell
                     Log("原版下拉菜单定位「" + action + "」hwnd=0x" + popup.ToInt64().ToString("X") + " rect=[" + row.Rect.Left + "," + row.Rect.Top + "," + row.Rect.Right + "," + row.Rect.Bottom + "]");
                     for (int rowTry = 1; rowTry <= 2 && !selected; rowTry++)
                     {
-                        MouseClick((row.Rect.Left + row.Rect.Right) / 2, (row.Rect.Top + row.Rect.Bottom) / 2);
+                        ClickControl(row.Hwnd);
                         selected = WaitOfficialLabel(pid, action, popup, 2600);
                         if (!selected)
                         {
@@ -1065,8 +1144,9 @@ namespace BrickBite.Shell
                 }
                 if (v.PrintLabel != action || !v.PrintEnabled) { Log("原版「" + action + "」按钮在点击前变为不可用"); return false; }
                 x = (v.PrintRect.Left + v.PrintRect.Right) / 2; y = (v.PrintRect.Top + v.PrintRect.Bottom) / 2;
-                Log("点击原版绿色主按钮「" + v.PrintLabel + "」@ " + x + "," + y + "（第 " + clickTry + " 次）");
-                MouseClick(x, y);
+                if (v.PrintHandle == IntPtr.Zero) { Log("原版主按钮缺少定向消息句柄，停止自动操作"); return false; }
+                Log("程序化触发原版绿色主按钮「" + v.PrintLabel + "」hwnd=0x" + v.PrintHandle.ToInt64().ToString("X") + "（第 " + clickTry + " 次，无全局鼠标输入）");
+                ClickControl(v.PrintHandle);
                 dialog = WaitOfficialDialog(pid, main, 3800);
                 if (dialog.Length > 0) break;
                 Log("原版「" + action + "」第 " + clickTry + " 次点击后尚未检测到对话窗，稍后重试");

@@ -19,7 +19,10 @@ namespace BrickBite.Shell
     internal sealed partial class AutoHandoffContext
     {
         private volatile bool syncBusy = false;
+        private volatile bool sliceImportInFlight = false;
         private volatile string syncedOfficialTitle = "";
+        private string autoWatchedOfficialTitle = "";
+        private DateTime autoWatchedSince = DateTime.MinValue;
 
         private static string CleanWindowTitle(string s) { return (s ?? "").Trim(); }
 
@@ -108,6 +111,8 @@ namespace BrickBite.Shell
             if (pid == 0 || !IsOfficialAlive(pid)) { Log("反向同步：托管官方实例不在运行"); return null; }
             main = FindMainWindow(pid);
             if (main == IntPtr.Zero) { Log("反向同步：找不到官方主窗体"); return null; }
+            BeginInternalDialogSuppression(pid, 35000);
+            try {
             if (!ActivateWindow(main)) Log("反向同步：警告，官方未成为唯一前台，仍尝试其保存快捷键");
             DismissFeaturePopup(pid); // no-op for official; leave any feature menu alone
             string dest = Path.Combine(projectSyncDir, "official_to_feature_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + ".3mf");
@@ -131,8 +136,8 @@ namespace BrickBite.Shell
                 Stopwatch waitDlg = Stopwatch.StartNew();
                 while (waitDlg.ElapsedMilliseconds < 5500)
                 {
-                    Thread.Sleep(100);
-                    foreach (IntPtr h in TopWindowsOf(pid, true))
+                    Thread.Sleep(5);
+                    foreach (IntPtr h in TopWindowsOf(pid, false))
                     {
                         if (Native.Cls(h) != "#32770" || !Native.IsWindowEnabled(h)) continue;
                         string t = Native.Text(h);
@@ -146,23 +151,33 @@ namespace BrickBite.Shell
             Log("官方另存为对话框 hwnd=0x" + dlg.ToInt64().ToString("X") + " title=" + Native.Text(dlg));
 
             IntPtr edit = IntPtr.Zero, saveBtn = IntPtr.Zero;
-            Native.EnumChildWindows(dlg, delegate(IntPtr c, IntPtr l)
+            Stopwatch controlWait = Stopwatch.StartNew();
+            while (controlWait.ElapsedMilliseconds < 6000)
             {
-                if (!Native.IsWindowVisible(c)) return true;
-                string cls = Native.Cls(c);
-                if (cls == "Edit" && Native.GetDlgCtrlID(c) == 1001 && edit == IntPtr.Zero) edit = c;
-                if (cls == "Button" && Native.GetDlgCtrlID(c) == 1 && Native.IsWindowEnabled(c))
+                Native.ShowWindow(dlg, 0); // Windows common dialog may re-show itself briefly while creating controls; keep it invisible
+                edit = IntPtr.Zero; saveBtn = IntPtr.Zero;
+                Native.EnumChildWindows(dlg, delegate(IntPtr c, IntPtr l)
                 {
-                    string bt = Native.Text(c);
-                    if (bt.Contains("保存") || bt.ToLowerInvariant().Contains("save")) saveBtn = c;
-                }
-                return true;
-            }, IntPtr.Zero);
+                    if (!Native.SelfVisible(c)) return true;
+                    string cls = Native.Cls(c);
+                    if (cls == "Edit" && Native.GetDlgCtrlID(c) == 1001 && edit == IntPtr.Zero) edit = c;
+                    if (cls == "Button" && Native.GetDlgCtrlID(c) == 1 && Native.IsWindowEnabled(c))
+                    {
+                        string bt = Native.Text(c);
+                        if (bt.Contains("保存") || bt.ToLowerInvariant().Contains("save")) saveBtn = c;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                if (edit != IntPtr.Zero && saveBtn != IntPtr.Zero) break;
+                Thread.Sleep(15);
+            }
             if (edit == IntPtr.Zero || saveBtn == IntPtr.Zero)
             {
                 Log("反向同步：官方另存为窗口缺少文件名输入框/保存按钮 edit=" + edit + " save=" + saveBtn);
                 return null;
             }
+            Native.ShowWindow(dlg, 0);
+            ActivateWindow(main);
             IntPtr result;
             Native.SendMessageTimeoutStr(edit, 0x000C /* WM_SETTEXT */, IntPtr.Zero, dest, 0x0002, 2500, out result);
             Thread.Sleep(220);
@@ -172,9 +187,11 @@ namespace BrickBite.Shell
 
             Stopwatch sw = Stopwatch.StartNew();
             long lastSize = -1; DateTime stableSince = DateTime.MinValue; string why = "";
+            HashSet<IntPtr> exportAnswered = new HashSet<IntPtr>();
             while (sw.ElapsedMilliseconds < 25000)
             {
-                Thread.Sleep(160);
+                Thread.Sleep(8); // detect and hide internal prompts before a paint frame becomes visible
+                HandleTransferDialogs(pid, "官方→功能版导出快照", false, exportAnswered);
                 if (File.Exists(dest))
                 {
                     long len = new FileInfo(dest).Length;
@@ -205,6 +222,7 @@ namespace BrickBite.Shell
             }
             Log("官方→功能版 [1/3] 官方工程已落盘并稳定，标题「" + cleanTitle + "」");
             return dest;
+            } finally { EndInternalDialogSuppression(pid); }
         }
 
         private static bool ValidateProjectSnapshot(string path, out string why)
@@ -248,46 +266,19 @@ namespace BrickBite.Shell
             IntPtr main = FindMainWindow(featurePid);
             if (main == IntPtr.Zero) { Log("反向同步：找不到功能版主窗口"); return false; }
             string before = Native.Text(main);
+            BeginInternalDialogSuppression(featurePid, 65000);
+            try {
             Process sender = StartForwarder(FeatureExe, path, "功能版");
             if (sender == null) { Log("反向同步：无法启动功能版单实例转发"); return false; }
             Stopwatch sw = Stopwatch.StartNew();
-            bool discarded = false, sawPrompt = false;
             DateTime goodSince = DateTime.MinValue;
-            while (sw.ElapsedMilliseconds < 22000)
+            HashSet<IntPtr> answered = new HashSet<IntPtr>();
+            while (sw.ElapsedMilliseconds < 60000)
             {
-                Thread.Sleep(100);
+                Thread.Sleep(8);
                 if (!IsProcessAlive(featurePid)) { Log("反向同步：功能版进程在导入时退出"); return false; }
-                if (!discarded)
-                {
-                    foreach (IntPtr h in TopWindowsOf(featurePid, true))
-                    {
-                        if (Native.Cls(h) != "#32770" || !Native.IsWindowEnabled(h)) continue;
-                        string dt = Native.Text(h);
-                        bool savePrompt = dt.StartsWith("Bambu Studio - 保存") || dt.StartsWith("Bambu Studio - Save");
-                        if (!savePrompt) continue;
-                        IntPtr noBtn = IntPtr.Zero;
-                        Native.EnumChildWindows(h, delegate(IntPtr ch, IntPtr l)
-                        {
-                            // This confirmation is drawn by wxWidgets: its buttons are wxWindow, not native Button.
-                            string cls = Native.Cls(ch);
-                            if ((cls == "Button" || cls == "wxWindow") && Native.IsWindowVisible(ch) && Native.IsWindowEnabled(ch))
-                            {
-                                string tx = Native.Text(ch).Trim();
-                                // Strip accelerator markers such as 否(&N).
-                                if (tx == "否" || tx.StartsWith("否(") || tx == "No" || tx.StartsWith("No(")) { noBtn = ch; return false; }
-                            }
-                            return true;
-                        }, IntPtr.Zero);
-                        if (noBtn != IntPtr.Zero)
-                        {
-                            Log("反向同步：功能版旧工程有未保存修改；官方是新的数据源，选择「否」丢弃旧视图后载入官方快照");
-                            Native.RECT nr = Native.Box(noBtn);
-                            MouseClick((nr.Left + nr.Right) / 2, (nr.Top + nr.Bottom) / 2);
-                            discarded = true; sawPrompt = true; goodSince = DateTime.MinValue;
-                        }
-                        else if (sw.ElapsedMilliseconds > 1400 && sw.ElapsedMilliseconds < 1540) Log("反向同步：检测到功能版保存确认窗但找不到「否」按钮 hwnd=" + h);
-                    }
-                }
+                int handledNow = HandleTransferDialogs(featurePid, "官方→功能版导入", true, answered);
+                if (handledNow > 0) goodSince = DateTime.MinValue;
                 IntPtr nowMain = FindMainWindow(featurePid);
                 string title = nowMain == IntPtr.Zero ? "" : CleanWindowTitle(Native.Text(nowMain));
                 if (title.IndexOf(stem, StringComparison.OrdinalIgnoreCase) >= 0 && !title.StartsWith("*") && Native.IsWindowEnabled(nowMain))
@@ -295,14 +286,15 @@ namespace BrickBite.Shell
                     if (goodSince == DateTime.MinValue) goodSince = DateTime.UtcNow;
                     if ((DateTime.UtcNow - goodSince).TotalMilliseconds >= 350)
                     {
-                        Log("官方→功能版：同一功能进程 pid=" + featurePid + " 已载入工程。之前标题「" + before + "」→ 现在「" + title + "」" + (sawPrompt ? "（已处理未保存提示）" : ""));
+                        Log("官方→功能版：同一功能进程 pid=" + featurePid + " 已载入工程。之前标题「" + before + "」→ 现在「" + title + "」" + (answered.Count > 0 ? "（已监督/处理 " + answered.Count + " 个原生导入提示）" : ""));
                         return true;
                     }
                 }
                 else goodSince = DateTime.MinValue;
             }
-            Log("官方→功能版：等待功能版载入工程超时，当前标题「" + Native.Text(main) + "」");
+            LogTransferTimeout("官方→功能版导入", featurePid, "等待功能版载入工程超时");
             return false;
+            } finally { EndInternalDialogSuppression(featurePid); }
         }
 
         private static bool IsProcessAlive(int pid)
@@ -335,48 +327,66 @@ namespace BrickBite.Shell
         }
 
         // Slice result -> the SAME managed official process via its own single-instance handler.
-        private int ImportSliceInPlace(string path)
+        private int ImportSliceInPlace(string path, bool revealOfficial)
         {
-            string why;
-            if (!ValidateSlicedFile(path, out why)) { Log("同进程导入失败：导出文件校验失败 " + why); return 0; }
-            int pid; lock (sync) pid = managedOfficialPid;
-            if (pid == 0 || !IsOfficialAlive(pid))
+            sliceImportInFlight = true;
+            try
             {
-                pid = LaunchOfficialDaemon();
-                if (pid == 0) { Log("同进程导入失败：官方实例无法启动"); return 0; }
-            }
-            IntPtr main = FindMainWindow(pid);
-            if (main == IntPtr.Zero) { Log("同进程导入失败：找不到官方主窗口 pid=" + pid); return 0; }
-            string before = CleanWindowTitle(Native.Text(main));
-            activeKind = 1; // bring the signed UI forward for optional accept/send
-            Thread.Sleep(180);
-            Process sender = StartForwarder(OfficialExe, path, "官方版");
-            if (sender == null) { Log("同进程导入失败：无法启动单实例转发"); return 0; }
-            string stem = Path.GetFileNameWithoutExtension(path);
-            Stopwatch sw = Stopwatch.StartNew();
-            DateTime goodSince = DateTime.MinValue;
-            while (sw.ElapsedMilliseconds < 16000)
-            {
-                Thread.Sleep(120);
-                if (!IsOfficialAlive(pid)) { Log("同进程导入失败：官方进程在导入时退出"); return 0; }
-                IntPtr now = FindMainWindow(pid);
-                if (now == IntPtr.Zero) continue;
-                string title = CleanWindowTitle(Native.Text(now));
-                if (title.IndexOf(stem, StringComparison.OrdinalIgnoreCase) >= 0 && !title.StartsWith("*") && Native.IsWindowEnabled(now))
+                string why;
+                if (!ValidateSlicedFile(path, out why)) { Log("同进程导入失败：导出文件校验失败 " + why); return 0; }
+                int pid; lock (sync) pid = managedOfficialPid;
+                if (pid == 0 || !IsOfficialAlive(pid))
                 {
-                    if (goodSince == DateTime.MinValue) goodSince = DateTime.UtcNow;
-                    if ((DateTime.UtcNow - goodSince).TotalMilliseconds >= 420)
-                    {
-                        syncedOfficialTitle = title;
-                        lock (sync) { managedOfficialPid = pid; officialLoadedPath = path; }
-                        Log("功能版→官方版：同一官方进程 pid=" + pid + " 已原地载入切片。之前标题「" + before + "」→ 现在「" + title + "」（进程未重启）");
-                        return pid;
-                    }
+                    pid = LaunchOfficialDaemon();
+                    if (pid == 0) { Log("同进程导入失败：官方实例无法启动"); return 0; }
                 }
-                else goodSince = DateTime.MinValue;
+                IntPtr main = FindMainWindow(pid);
+                if (main == IntPtr.Zero) { Log("同进程导入失败：找不到官方主窗口 pid=" + pid); return 0; }
+                string before = CleanWindowTitle(Native.Text(main));
+                BeginInternalDialogSuppression(pid, 65000);
+                try {
+                if (revealOfficial)
+                {
+                    activeKind = 1; // only an explicit send/print click deliberately presents the signed UI
+                    Thread.Sleep(180);
+                }
+                else Log("后台交接：官方 pid=" + pid + " 保持隐藏，前台继续显示功能版预览");
+                Process sender = StartForwarder(OfficialExe, path, "官方版");
+                if (sender == null) { Log("同进程导入失败：无法启动单实例转发"); return 0; }
+                string stem = Path.GetFileNameWithoutExtension(path);
+                Stopwatch sw = Stopwatch.StartNew();
+                DateTime goodSince = DateTime.MinValue;
+                HashSet<IntPtr> answered = new HashSet<IntPtr>();
+            while (sw.ElapsedMilliseconds < 60000)
+            {
+                Thread.Sleep(8);
+                    if (!IsOfficialAlive(pid)) { Log("同进程导入失败：官方进程在导入时退出"); return 0; }
+                    // Loading a new slice into a dirty official project can raise a native save prompt.
+                    // Incoming slice is authoritative here; choose No/discard, confirm benign import notices,
+                    // and log any unknown dialog with its buttons instead of blocking forever.
+                    HandleTransferDialogs(pid, "功能版→官方版导入", true, answered);
+                IntPtr now = FindMainWindow(pid);
+                    if (now == IntPtr.Zero) continue;
+                    string title = CleanWindowTitle(Native.Text(now));
+                    if (title.IndexOf(stem, StringComparison.OrdinalIgnoreCase) >= 0 && !title.StartsWith("*") && Native.IsWindowEnabled(now))
+                    {
+                        if (goodSince == DateTime.MinValue) goodSince = DateTime.UtcNow;
+                        if ((DateTime.UtcNow - goodSince).TotalMilliseconds >= 420)
+                        {
+                            string shown = revealOfficial || activeKind == 1 ? "官方预览可见" : "后台完成，显示仍保持功能版";
+                            syncedOfficialTitle = title;
+                            lock (sync) { managedOfficialPid = pid; officialLoadedPath = path; }
+                            Log("功能版→官方版：同一官方进程 pid=" + pid + " 已原地载入切片。之前标题「" + before + "」→ 现在「" + title + "」（进程未重启；" + shown + "）");
+                            return pid;
+                        }
+                    }
+                    else goodSince = DateTime.MinValue;
+                }
+                LogTransferTimeout("功能版→官方版导入", pid, "等待官方原地载入切片超时");
+                return 0;
+                } finally { EndInternalDialogSuppression(pid); }
             }
-            Log("同进程导入切片超时：官方 pid=" + pid + " 当前标题「" + Native.Text(main) + "」");
-            return 0;
+            finally { sliceImportInFlight = false; }
         }
 
         // Only used if the official instance disappeared unexpectedly; normal flow never restarts it.

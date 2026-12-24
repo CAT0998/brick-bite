@@ -63,6 +63,46 @@ namespace BrickBite.Shell
             return value;
         }
 
+        public static bool Bool(string key, bool fallback)
+        {
+            string raw = null;
+            if (key == "EnablePluginVersion") raw = Environment.GetEnvironmentVariable("BRICKBITE_ENABLE_PLUGIN_VERSION");
+            if (string.IsNullOrWhiteSpace(raw)) values.TryGetValue(key, out raw);
+            if (string.IsNullOrWhiteSpace(raw)) return fallback;
+            string v = raw.Trim().ToLowerInvariant();
+            if (v == "1" || v == "true" || v == "yes" || v == "on" || v == "enabled") return true;
+            if (v == "0" || v == "false" || v == "no" || v == "off" || v == "disabled") return false;
+            return fallback;
+        }
+
+        public static void PersistBool(string key, bool value)
+        {
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string fromEnv = Environment.GetEnvironmentVariable("BRICKBITE_SHELL_CONFIG");
+            string path = !string.IsNullOrWhiteSpace(fromEnv) ? Environment.ExpandEnvironmentVariables(fromEnv.Trim()) : Path.Combine(baseDir, "BrickBite.Shell.ini");
+            List<string> lines = new List<string>();
+            if (File.Exists(path)) lines.AddRange(File.ReadAllLines(path, Encoding.UTF8));
+            bool replaced = false;
+            string val = value ? "true" : "false";
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string line = lines[i].TrimStart();
+                if (line.StartsWith("#") || line.StartsWith(";")) continue;
+                int eq = line.IndexOf('=');
+                if (eq <= 0 || !string.Equals(line.Substring(0, eq).Trim(), key, StringComparison.OrdinalIgnoreCase)) continue;
+                lines[i] = key + "=" + val;
+                replaced = true; break;
+            }
+            if (!replaced)
+            {
+                if (lines.Count > 0 && lines[lines.Count - 1].Length > 0) lines.Add("");
+                lines.Add("# true = 启动带 Brick Bite 增强版的准备/预览；false = 仅启动官方原版（均在下一次干净启动生效）");
+                lines.Add(key + "=" + val);
+            }
+            File.WriteAllLines(path, lines.ToArray(), new UTF8Encoding(false));
+            values[key] = val;
+        }
+
         // Both Bambu Studio builds read "app.single_instance" from their own profile. Enabling it
         // lets a second invocation hand a project path to the already-running process (WM_COPYDATA)
         // instead of spawning another copy. Keep every other setting byte-for-byte and refresh MD5.
