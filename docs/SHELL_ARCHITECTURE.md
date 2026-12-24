@@ -1,6 +1,6 @@
 # Brick Bite 套壳架构：双进程、单向升级的双向工程同步
 
-> 技术笔记，面向维护者，不是用户教程。文中 `O` 指官方签名 Bambu Studio，`E` 指保留砖砌插件的回滚增强版。**正式源码已同步到 `D:\CAD_Workspace\10_opensource\shell`，与 `brickbite-dual/src` 全部 `.cs` 相同；仓库 `build.cmd` 最终构建 `BrickBite.Shell.exe` 为 76,288 字节，SHA-256 `1D294CF83127A1C77607BF43EE8782197935EE6B73A93BE620EAF05E248F41B5`。** 正式候选（源代码候选 `2C03…` 等价逻辑）已完成自测：启动叠层显示、`EnablePluginVersion=false` 仅官方、官方→功能版自动同步及隐藏另存/脏选否、功能版切片隐藏 Ctrl+G 保存框并经消息保存、官方同 PID 后台导入、定向 `ClickControl` 主按钮及下拉、发送窗取消返回、恢复提示隐藏取消。历史 v1.6 试用 `4FB51663…` 的日志/截图仍保留用于说明流程发现经过；凡两者行为不同，以正式源码/最终构建为准。发布与安装器交付状态由 root 另行处理。
+> 技术笔记，面向维护者，不是用户教程。文中 `O` 指官方签名 Bambu Studio，`E` 指保留砖砌插件的回滚增强版。**正式源码已同步到 `D:\CAD_Workspace\10_opensource\shell`，与 `brickbite-dual/src` 全部 `.cs` 相同；仓库 `build.cmd` 最终构建 `BrickBite.Shell.exe` 为 76,288 字节，SHA-256 `1D294CF83127A1C77607BF43EE8782197935EE6B73A93BE620EAF05E248F41B5`。** 正式源码已实现并经同源候选 `2C03…` 与最终 `1D29…` 构建验证（证据 `formal_selftest_full.log`）：启动叠层显示、`EnablePluginVersion=false` 仅官方、官方→功能版自动同步及隐藏另存/脏选否、功能版切片隐藏 Ctrl+G 保存框并经消息保存、官方同 PID 后台导入、定向 `ClickControl` 主按钮及下拉、发送窗取消返回、恢复提示隐藏取消。最终 `1D29…` 于16:18实际启动，日志可见幕布安装、官方/功能版 PID `15400/10400`、恢复提示隐藏取消、官方首页及叠层就绪关闭。历史 v1.6 试用 `4FB51663…` 的日志/截图仍保留用于说明流程发现经过；凡两者行为不同，以正式源码/最终构建为准。
 
 ## 1. 定位：原版是宿主，增强版只是插件工作区
 
