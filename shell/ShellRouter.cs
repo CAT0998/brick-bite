@@ -83,6 +83,7 @@ namespace BrickBite.Shell
         private IntPtr routerOfficial = IntPtr.Zero, routerFeature = IntPtr.Zero;
         private int routerOfficialPid = 0, routerFeaturePid = 0;
         private bool routerReady = false, routerEverSwitched = false;
+        private int routerShownKind = 0; // last kind actually presented by the router
         private string routerLastState = "";
 
         private sealed class ShellHotspot : Form
@@ -206,6 +207,7 @@ namespace BrickBite.Shell
 
         private void DoRouterSwitch()
         {
+            routerShownKind = activeKind;
             IntPtr A = activeKind == 1 ? routerOfficial : routerFeature; // visible
             IntPtr B = activeKind == 1 ? routerFeature : routerOfficial; // hidden
             if (A == IntPtr.Zero || !Native.IsWindow(A)) return;
@@ -316,6 +318,10 @@ namespace BrickBite.Shell
                 A = routerFeature; B = routerOfficial;
                 DoRouterSwitch();
             }
+            // A worker can request the signed UI (activeKind=1) before it starts waiting for that
+            // window. Present the requested side here; merely setting the field is not enough when
+            // the official instance was previously hidden by the router (cached-file handoff).
+            if (routerShownKind != activeKind) DoRouterSwitch();
             if (Native.IsWindowVisible(B)) { Native.ShowWindow(B, 0); SetRouterToolWindow(B, true); }
             SetRouterToolWindow(A, false);
             if (Native.IsIconic(A) || !Native.IsWindowVisible(A)) { HideRouterSpots(); return; }

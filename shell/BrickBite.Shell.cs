@@ -131,8 +131,9 @@ namespace BrickBite.Shell
 
     internal sealed partial class AutoHandoffContext : IDisposable
     {
-        private const string OfficialExe = @"E:\bambu-official-2.9.2.65\bambu-studio.exe";
-        private const string FeatureExe = @"E:\bambu-test\feature-install\bambu-studio.exe";
+        private static readonly string OfficialExe = ShellConfig.Executable("OfficialExe", @"E:\bambu-official-2.9.2.65\bambu-studio.exe");
+        private static readonly string FeatureExe = ShellConfig.Executable("FeatureExe", @"E:\bambu-test\feature-install\bambu-studio.exe");
+        public static string FeatureExecutable { get { return FeatureExe; } }
         private readonly string baseDir = AppDomain.CurrentDomain.BaseDirectory;
         private readonly string logPath, autoDir;
         private static readonly object logLock = new object();
@@ -416,6 +417,7 @@ namespace BrickBite.Shell
         public void Start()
         {
             Log("========== BrickBite Shell 启动 ==========");
+            foreach (string cfgNote in ShellConfig.Notes) Log("配置 " + cfgNote);
             Log("功能版=" + FeatureExe + "；原版=" + OfficialExe + "；输出=" + autoDir);
             worker = new Thread(WorkerLoop);
             worker.IsBackground = true; worker.Name = "ShellSyncWorker"; worker.Start();
@@ -514,6 +516,9 @@ namespace BrickBite.Shell
         private void RunAction(Job job)
         {
             Log("转交任务：功能版选择「" + job.Action + "」");
+            // A dropdown click is swallowed by the hook; on the cached-file path no export runs below,
+            // so the feature popup must still be dismissed explicitly before the signed UI takes over.
+            DismissFeaturePopup(job.FeaturePid);
             string path = null;
             lock (sync) { if (latestExport != null && File.Exists(latestExport)) path = latestExport; }
             if (path == null)
@@ -1095,7 +1100,8 @@ namespace BrickBite.Shell
             if (args.Length > 0 && args[0] == "--export-once")
             {
                 AutoHandoffContext diag = new AutoHandoffContext();
-                string p = diag.ExportCurrentSlice(AutoHandoffContext.FindProcesses(@"E:\bambu-test\feature-install\bambu-studio.exe").Count > 0 ? AutoHandoffContext.FindProcesses(@"E:\bambu-test\feature-install\bambu-studio.exe")[0].Id : 0);
+                List<Process> diagFeature = AutoHandoffContext.FindProcesses(AutoHandoffContext.FeatureExecutable);
+                string p = diag.ExportCurrentSlice(diagFeature.Count > 0 ? diagFeature[0].Id : 0);
                 diag.Log("诊断 --export-once 结果：" + (p ?? "失败"));
                 return p == null ? 1 : 0;
             }

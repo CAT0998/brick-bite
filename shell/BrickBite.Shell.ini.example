@@ -1,0 +1,10 @@
+# Copy this file next to BrickBite.Shell.exe as BrickBite.Shell.ini.
+# Paths may be absolute, use %ENVIRONMENT% variables, or be relative to the exe directory.
+# Environment variables BRICKBITE_OFFICIAL_EXE / BRICKBITE_FEATURE_EXE override the file.
+# Lines starting with # or ; are comments.
+
+# Official signed Bambu Studio 02.09.02.65
+OfficialExe=E:\bambu-official-2.9.2.65\bambu-studio.exe
+
+# Rolled-back Brick Bite v1.3.2 patched build (Prepare/Preview + slicing only)
+FeatureExe=E:\bambu-test\feature-install\bambu-studio.exe
