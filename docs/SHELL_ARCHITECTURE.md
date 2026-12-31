@@ -1,5 +1,8 @@
 # Brick Bite 套壳架构：双进程、单向升级的双向工程同步
 
+> **v1.7.1 全新安装首次启动修复（最新）**：v1.7.0 真正卸载、删除私有配置后首次启动时 Internal conf 不存在，旧 Shell 仅告警，新建 profile 默认 single_instance=false；自动交接会起第二个增强 GUI（实测 PID19512→额外15264）并显示配置向导。v1.7.1 在启动前对缺失 Internal conf：若已登录且已引导的官方 BambuStudio.conf 存在，则复制为增强独立配置种子（沿用语言/区域/机型/完成引导，单实例true）；否则只写最小 app.single_instance=true 并有效MD5，由原生补全其余默认，不伪造隐私同意。重清 Internal 后首次启动日志确认沿用种子，官方14048→增强2392自动导入后增强仍只有2392，无向导。Shell 84,480 B SHA-256 `089FAC0E2620A30475D936F5CD244843D73464F9260217959FFCCF640E91561E`。详见 `release_notes_v1.7.1.md` 与 `release_evidence_v1.7.0/fresh_reverify`。
+
+
 > **v1.7.0 上游升级完成（最新）**：增强工作区不再使用回滚 `.62` 二进制，而是从官方稳定源码 `v02.09.02.65` 复制/下载到 `E:\bambu-v65-build\BambuStudio-02.09.02.65`，`git apply --check` 通过并应用 `brick_bite_bambu_02.09.02.62.patch`。用 D:\VS2022BuildTools MSVC14.44 + 现有 `bambu_deps` 完成 CMake VS17 x64 Release 配置；MSBuild 实际完整编译退出0（计时4113秒，包含中断续编），生成 `BambuStudio.dll` 92,118,528 B SHA-256 `12F61F71A3C55DEBAC7080871F0BF4712E384E6E4F6674ADF62906CD82C64207` 和 `bambu-studio.exe` 146,432 B version `02.09.02.65` SHA-256 `16D0B58F103AFEC99E88A596518B2959CFAFA6BE332B7D8F6A5EA261E7FB49F6`。新 DLL 内实测包含 Brick bite 参数/枚举标签；真实 UI 可选无/半宽/宽窄，P2S0.2/PETG同配方三次实际切片 G-code 对照：无→内墙仅0.22mm/7.14m/21.81g；半宽→0.125与0.22交替/6.87m/20.98g；宽窄→0.125与0.33等变化/7.36m/22.49g；详见 `release_evidence_v1.7.0` 与 `release_notes_v1.7.0.md`。新的 `.65` 增强版已通过套壳实际启动、自动导入tower与真实切片自动导出交官方同PID的集成验收；归属提示条与启动层自动显示 `.65`。最终 v1.7.0 Shell 83,968 B SHA-256 `45E8251618A110227B5A3B8F19454D71FB7BC90281B30145EC912BF872B14496`。下文 v1.6.x 为历史设计/修复记录；涉及 `.62` 增强路径/哈希的段落仅指旧版本。
 
 

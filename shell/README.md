@@ -1,6 +1,8 @@
-# Brick Bite Shell 正式版（v1.7.0）
+# Brick Bite Shell 正式版（v1.7.1）
 
 > **v1.7.0 上游基线升级**：增强工作区改为由官方最新稳定版 `Bambu Studio 02.09.02.65` 源码用 Git 应用 Brick Bite 补丁、VS2022/MSBuild Release x64 实际重编译产物；官方签名原版仍是 02.09.02.65。砖砌参数在 .65 的真实准备→强度界面可选，已实际输出并对比无增强／半宽交替／宽窄交替 G-code。完整保留 v1.6.2 的全屏启动遮盖、归属增强窗口的交互开关提示条、在线模型自动导入等修复。详见 [v1.7.0 发布说明](../release_notes_v1.7.0.md)。
+
+> **v1.7.1 全新安装修复**：从完全卸载、清空增强私有配置和共享插件的干净状态重验时发现，旧实现首次启动时增强配置尚不存在，会以默认 `single_instance=false` 运行；此时自动导入会再起一个增强 GUI 并显示首次欢迎向导。1.7.1 在启动前只为 `BambuStudioInternal` 初始化配置：若已登录/已引导的官方用户配置存在，则沿用其语言、区域、机型与已完成引导，并保持单实例；否则只写入 `app.single_instance=true` 最小种子，由 Bambu 首次运行补全其余默认值，不会伪造成已完成隐私/欢迎引导。真首次安装实测同一增强 PID 收到模型，不新增 GUI、不弹向导。详见 [v1.7.1 发布说明](../release_notes_v1.7.1.md)。
 
 > v1.6.2：启动层改为先于组件创建的不透明全屏覆盖并在官方主窗揭示前销毁；原悬浮徽标改为由增强窗口原生拥有的交互提示条，随窗口移动/最小化、其它程序到前台即隐藏，并内置“下次启动启用”可点击开关；自动导入可安全取消机型/喷嘴迁移提示并丢弃旧视图预设的临时修改，不再卡在“同步打印机信息”。详见 [v1.6.2 发布说明](../release_notes_v1.6.2.md)。
 
@@ -55,7 +57,7 @@ cd shell
 build.cmd
 ```
 
-产物 `dist\BrickBite.Shell.exe`，v1.7.0 发布 83,968 B，SHA-256 `45E8251618A110227B5A3B8F19454D71FB7BC90281B30145EC912BF872B14496`。目录请用纯 ASCII。INI 模板见 `BrickBite.Shell.ini.example`；支持相对路径、`%ENV%`、`BRICKBITE_OFFICIAL_EXE` / `BRICKBITE_FEATURE_EXE`。
+产物 `dist\BrickBite.Shell.exe`，v1.7.1 发布 84,480 B，SHA-256 `089FAC0E2620A30475D936F5CD244843D73464F9260217959FFCCF640E91561E`。目录请用纯 ASCII。INI 模板见 `BrickBite.Shell.ini.example`；支持相对路径、`%ENV%`、`BRICKBITE_OFFICIAL_EXE` / `BRICKBITE_FEATURE_EXE`。
 
 运行目录：`auto\` 功能版切片、`project-sync\` 官方纯工程快照、`brickbite_shell.log`。正式安装器会把完整回滚功能版、官方签名原版和官方签名联网插件装到独立目录，并生成 INI；无需手工复制。
 

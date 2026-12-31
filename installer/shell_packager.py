@@ -28,13 +28,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 INSTALLER_SRC = HERE / "shell"
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 PRODUCT = "Brick Bite Shell"
-DEFAULT_OUT = Path(r"D:\CAD_Workspace\11_installer\installer_dist\shell_formal")
+DEFAULT_OUT = Path(r"E:\Workspaces\CAD_Workspace\11_installer\installer_dist\shell_formal")
 DEFAULT_FEATURE = Path(r"E:\bambu-v65-build\install-v65")
 DEFAULT_OFFICIAL = Path(r"E:\bambu-official-2.9.2.65")
-DEFAULT_SHELL = Path(r"D:\CAD_Workspace\10_opensource\shell\dist\BrickBite.Shell.exe")
-DEFAULT_SHELL_DOCS = Path(r"D:\CAD_Workspace\10_opensource\shell")
+DEFAULT_SHELL = Path(r"E:\Workspaces\CAD_Workspace\10_opensource\shell\dist\BrickBite.Shell.exe")
+DEFAULT_SHELL_DOCS = Path(r"E:\Workspaces\CAD_Workspace\10_opensource\shell")
 DEFAULT_PLUGINS = Path(os.environ.get("APPDATA", r"C:\Users\Administrator\AppData\Roaming")) / "BambuStudio" / "plugins"
 PLUGIN_FILES = ("agora_rtc_sdk.dll", "BambuSource.dll", "bambu_networking.dll", "libagora-ffmpeg.dll", "libagora-soundtouch.dll", "libaosl.dll", "live555.dll")
 INSTALLER_NAME = f"BrickBite.Shell-Setup-{VERSION}.exe"

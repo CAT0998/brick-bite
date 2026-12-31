@@ -117,7 +117,43 @@ namespace BrickBite.Shell
             try
             {
                 string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), profile, "BambuStudio.conf");
-                if (!File.Exists(path)) return "尚未生成配置，首次启动后需重启套壳（" + path + "）";
+                if (!File.Exists(path))
+                {
+                    // A clean installation has no Internal profile yet. Launching the feature
+                    // once without a profile makes it save single_instance=false, so a later
+                    // project forward starts a second full GUI instead of WM_COPYDATA to the
+                    // warm instance. Seed the minimal app section for the private profile
+                    // only; Bambu Studio fills all remaining defaults at first start.
+                    if (!string.Equals(profile, "BambuStudioInternal", StringComparison.Ordinal))
+                        return "尚未生成配置，首次启动后需重启套壳（" + path + "）";
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    // If the signed official build has already been onboarded, seed the
+                    // feature's private profile from that same user's settings. A bare
+                    // minimum config passes single-instance but has no chosen printer,
+                    // which makes the native .65 build show its modal first-use guide
+                    // over an automatically imported project. Copying only the official
+                    // config (never its runtime files) keeps the profiles independent
+                    // while preserving the user's existing onboarding and region choice.
+                    string officialConfig = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BambuStudio", "BambuStudio.conf");
+                    if (File.Exists(officialConfig))
+                    {
+                        byte[] officialBytes = File.ReadAllBytes(officialConfig);
+                        string officialText = Encoding.UTF8.GetString(officialBytes);
+                        if (Regex.IsMatch(officialText, "\"single_instance\"\\s*:\\s*true", RegexOptions.CultureInvariant))
+                        {
+                            File.WriteAllBytes(path, officialBytes);
+                            return "首次安装已用官方用户配置初始化独立增强配置（沿用已完成的欢迎引导、语言/区域与机型，single_instance=true）";
+                        }
+                    }
+                    string seed = "{\n    \"app\": {\n        \"single_instance\": true\n    }\n}";
+                    byte[] seedHash;
+                    using (MD5 md5 = MD5.Create()) seedHash = md5.ComputeHash(Encoding.UTF8.GetBytes(seed));
+                    StringBuilder seedHex = new StringBuilder(seedHash.Length * 2);
+                    foreach (byte b in seedHash) seedHex.Append(b.ToString("X2"));
+                    string seedFile = seed.Replace("\n", "\r\n") + "\r\n# MD5 checksum " + seedHex + "\r\n";
+                    File.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(seedFile));
+                    return "首次安装已初始化单实例配置（仅预置 single_instance=true，其余设置由 Bambu Studio 首次启动生成）";
+                }
                 byte[] rawBytes = File.ReadAllBytes(path);
                 string raw = Encoding.UTF8.GetString(rawBytes);
                 int end = raw.IndexOf("\r\n# MD5 checksum ", StringComparison.Ordinal);
