@@ -61,11 +61,12 @@ FDM 列印件在 Z 方向最弱：同一位置逐層堆疊的牆，層與層之�
 
 ## 3. 安裝
 
-**目前支援版本：OrcaSlicer v2.5.2、Bambu Studio 02.09.02.62。**
+**目前 OrcaSlicer 原始碼補丁支援 v2.5.5；最新穩定版 Bambu Studio 02.09.02.65 的原生增強已隨 Shell v1.7.1 發布包提供。**
 
 1. 到 [GitHub Release](https://github.com/CAT0998/brick-bite/releases) 下載安裝程式 zip：
-   - `BrickBite-Installer-2.5.2` → OrcaSlicer **v2.5.2**
-   - `BrickBite-Bambu-Installer-02.09.02.62` → Bambu Studio **2.9.2**（02.09.02.62）
+   - `BrickBite-OrcaSlicer-2.5.5-Windows-x64.zip` → OrcaSlicer **v2.5.5** 自包含增強執行包（目前，解壓即用）
+   - `BrickBite.Shell-Setup-1.7.1.exe` → Bambu Studio **02.09.02.65** 原生增強與 Shell 安裝器（目前）
+   - `BrickBite-Installer-2.5.2`、`BrickBite-Bambu-Installer-02.09.02.62` 保留為歷史版本
    - 舊版本（`BrickBite-Installer-2.4.2`、`BrickBite-Installer-2.3.2`）保留給對應舊版使用
 2. 解壓後雙擊安裝程式，選擇你的 OrcaSlicer / Bambu Studio 目錄；
 3. 原檔案會備份為 `*.brickbite.bak`，支援一鍵還原。
@@ -77,11 +78,11 @@ FDM 列印件在 Z 方向最弱：同一位置逐層堆疊的牆，層與層之�
 補丁以官方 tag 原始碼為基準，`git apply -p1` 可直接套用：
 
 ```bash
-# OrcaSlicer v2.5.2
-git clone https://github.com/OrcaSlicer/OrcaSlicer -b v2.5.2 --depth 1
-cd OrcaSlicer && git apply -p1 /path/to/brick_bite_2.5.2.patch
+# OrcaSlicer v2.5.5
+git clone https://github.com/OrcaSlicer/OrcaSlicer -b v2.5.5 --depth 1
+cd OrcaSlicer && git apply -p1 /path/to/brick_bite_2.5.5.patch
 
-# Bambu Studio 02.09.02.62
+# Bambu Studio 02.09.02.62（歷史原始碼補丁）
 git clone https://github.com/bambulab/BambuStudio -b v02.09.02.62 --depth 1
 cd BambuStudio && git apply -p1 /path/to/brick_bite_bambu_02.09.02.62.patch
 ```

@@ -98,19 +98,19 @@ $$
 
 ### 4.1 应用补丁
 
-**当前支持版本：OrcaSlicer v2.5.2、Bambu Studio 02.09.02.62。**
+**当前 OrcaSlicer 源码补丁支持 v2.5.5；Bambu Studio 最新稳定版 02.09.02.65 的原生增强已随 Shell v1.7.1 发布包提供。**
 
 补丁以官方 tag 的源码为基线，`git apply -p1` 可直接应用：
 
 ```bash
-# OrcaSlicer v2.5.2
-git clone https://github.com/OrcaSlicer/OrcaSlicer -b v2.5.2 --depth 1
+# OrcaSlicer v2.5.5
+git clone https://github.com/OrcaSlicer/OrcaSlicer -b v2.5.5 --depth 1
 cd OrcaSlicer
-git apply -p1 /path/to/brick_bite_2.5.2.patch
+git apply -p1 /path/to/brick_bite_2.5.5.patch
 ```
 
 ```bash
-# Bambu Studio 02.09.02.62（官方名 2.9.2 Public Release）
+# Bambu Studio 02.09.02.62（历史源码补丁；最新 .65 增强为预编译组件）
 git clone https://github.com/bambulab/BambuStudio -b v02.09.02.62 --depth 1
 cd BambuStudio
 git apply -p1 /path/to/brick_bite_bambu_02.09.02.62.patch
@@ -122,8 +122,9 @@ Bambu Studio 的 Windows 构建入口是仓库根目录的 `build_win.bat`（Orc
 
 | 补丁文件 | 适用上游 |
 |---|---|
-| `brick_bite_2.5.2.patch` | OrcaSlicer **v2.5.2**（当前） |
-| `brick_bite_bambu_02.09.02.62.patch` | Bambu Studio **02.09.02.62**（当前） |
+| `brick_bite_2.5.5.patch` | OrcaSlicer **v2.5.5**（当前；含 Arachne 悬垂引用丢墙修复） |
+| `brick_bite_2.5.2.patch` | OrcaSlicer v2.5.2 |
+| `brick_bite_bambu_02.09.02.62.patch` | Bambu Studio 02.09.02.62 |
 | `brick_bite_2.4.2.patch` | OrcaSlicer v2.4.2 |
 | `brick_bite_bambu.patch` | Bambu Studio 02.08.02.61 |
 | `brick_bite.patch` | OrcaSlicer 2.3.2-dev（`staggered-perimeters-rebased` 分支，PR #8181 作者分支） |
@@ -157,8 +158,10 @@ Bambu Studio 的 Windows 构建入口是仓库根目录的 `build_win.bat`（Orc
 
 | 安装器 | 适用版本 |
 |---|---|
-| `BrickBite-Installer-2.5.2` | OrcaSlicer **v2.5.2** 官方发布版（当前） |
-| `BrickBite-Bambu-Installer-02.09.02.62` | Bambu Studio **2.9.2**（02.09.02.62）官方发布版（当前） |
+| `BrickBite-OrcaSlicer-2.5.5-Windows-x64.zip` | OrcaSlicer **v2.5.5** 自包含增强运行包（当前，解压即用） |
+| `BrickBite.Shell-Setup-1.7.1.exe` | Bambu Studio **02.09.02.65** 原生增强与 Shell 安装器（当前） |
+| `BrickBite-Installer-2.5.2` | OrcaSlicer v2.5.2（历史） |
+| `BrickBite-Bambu-Installer-02.09.02.62` | Bambu Studio 02.09.02.62（历史） |
 | `BrickBite-Installer-2.4.2` | OrcaSlicer **v2.4.2** 官方发布版 |
 | `BrickBite-Installer-2.3.2` | 2.3.2-dev（staggered 分支构建） |
 

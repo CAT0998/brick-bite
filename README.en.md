@@ -106,19 +106,19 @@ research, so it is published here as an independent idea and as a **defensive pu
 
 ### 4.1 Apply the patch
 
-**Currently supported versions: OrcaSlicer v2.5.2 and Bambu Studio 02.09.02.62.**
+**The current OrcaSlicer source patch targets v2.5.5. The native enhancement for the latest stable Bambu Studio 02.09.02.65 is distributed as a prebuilt component with Shell v1.7.1.**
 
 The patches are based on the official release tags and apply cleanly with `git apply -p1`:
 
 ```bash
-# OrcaSlicer v2.5.2
-git clone https://github.com/OrcaSlicer/OrcaSlicer -b v2.5.2 --depth 1
+# OrcaSlicer v2.5.5
+git clone https://github.com/OrcaSlicer/OrcaSlicer -b v2.5.5 --depth 1
 cd OrcaSlicer
-git apply -p1 /path/to/brick_bite_2.5.2.patch
+git apply -p1 /path/to/brick_bite_2.5.5.patch
 ```
 
 ```bash
-# Bambu Studio 02.09.02.62 (official name: 2.9.2 Public Release)
+# Bambu Studio 02.09.02.62 (historical source patch; the latest .65 enhancement is a prebuilt component)
 git clone https://github.com/bambulab/BambuStudio -b v02.09.02.62 --depth 1
 cd BambuStudio
 git apply -p1 /path/to/brick_bite_bambu_02.09.02.62.patch
@@ -131,8 +131,9 @@ Patches in this repository (the older ones are kept for their matching upstream)
 
 | Patch file | Upstream |
 |---|---|
-| `brick_bite_2.5.2.patch` | OrcaSlicer **v2.5.2** (current) |
-| `brick_bite_bambu_02.09.02.62.patch` | Bambu Studio **02.09.02.62** (current) |
+| `brick_bite_2.5.5.patch` | OrcaSlicer **v2.5.5** (current; includes the Arachne dangling-reference wall-loss fix) |
+| `brick_bite_2.5.2.patch` | OrcaSlicer v2.5.2 |
+| `brick_bite_bambu_02.09.02.62.patch` | Bambu Studio 02.09.02.62 |
 | `brick_bite_2.4.2.patch` | OrcaSlicer v2.4.2 |
 | `brick_bite_bambu.patch` | Bambu Studio 02.08.02.61 |
 | `brick_bite.patch` | OrcaSlicer 2.3.2-dev (`staggered-perimeters-rebased`, the PR #8181 author's branch) |
@@ -168,8 +169,10 @@ If you do not want to compile, use the installers from the Releases page:
 
 | Installer | Target |
 |---|---|
-| `BrickBite-Installer-2.5.2` | OrcaSlicer **v2.5.2** official release (current) |
-| `BrickBite-Bambu-Installer-02.09.02.62` | Bambu Studio **2.9.2** (02.09.02.62) official release (current) |
+| `BrickBite-OrcaSlicer-2.5.5-Windows-x64.zip` | OrcaSlicer **v2.5.5** self-contained enhanced runtime (current; extract and run) |
+| `BrickBite.Shell-Setup-1.7.1.exe` | Bambu Studio **02.09.02.65** native enhancement and Shell installer (current) |
+| `BrickBite-Installer-2.5.2` | OrcaSlicer v2.5.2 (historical) |
+| `BrickBite-Bambu-Installer-02.09.02.62` | Bambu Studio 02.09.02.62 (historical) |
 | `BrickBite-Installer-2.4.2` | OrcaSlicer **v2.4.2** official release |
 | `BrickBite-Installer-2.3.2` | 2.3.2-dev (staggered branch build) |
 
