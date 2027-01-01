@@ -122,7 +122,7 @@ Bambu Studio 的 Windows 构建入口是仓库根目录的 `build_win.bat`（Orc
 
 | 补丁文件 | 适用上游 |
 |---|---|
-| `brick_bite_2.5.5.patch` | OrcaSlicer **v2.5.5**（当前；含 Arachne 悬垂引用丢墙修复） |
+| `brick_bite_2.5.5.patch` | OrcaSlicer **v2.5.5**（当前 v1.8.1；含 Classic 与 Arachne 完整适配） |
 | `brick_bite_2.5.2.patch` | OrcaSlicer v2.5.2 |
 | `brick_bite_bambu_02.09.02.62.patch` | Bambu Studio 02.09.02.62 |
 | `brick_bite_2.4.2.patch` | OrcaSlicer v2.4.2 |

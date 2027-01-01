@@ -131,7 +131,7 @@ Patches in this repository (the older ones are kept for their matching upstream)
 
 | Patch file | Upstream |
 |---|---|
-| `brick_bite_2.5.5.patch` | OrcaSlicer **v2.5.5** (current; includes the Arachne dangling-reference wall-loss fix) |
+| `brick_bite_2.5.5.patch` | OrcaSlicer **v2.5.5** (current v1.8.1; complete Classic and Arachne adaptation) |
 | `brick_bite_2.5.2.patch` | OrcaSlicer v2.5.2 |
 | `brick_bite_bambu_02.09.02.62.patch` | Bambu Studio 02.09.02.62 |
 | `brick_bite_2.4.2.patch` | OrcaSlicer v2.4.2 |

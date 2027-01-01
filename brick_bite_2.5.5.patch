@@ -1,5 +1,5 @@
 diff --git a/src/libslic3r/PerimeterGenerator.cpp b/src/libslic3r/PerimeterGenerator.cpp
-index fae9019..2851d3d 100644
+index fae9019..b79a45b 100644
 --- a/src/libslic3r/PerimeterGenerator.cpp
 +++ b/src/libslic3r/PerimeterGenerator.cpp
 @@ -169,6 +169,11 @@ static ExtrusionEntityCollection traverse_loops(const PerimeterGenerator &perime
@@ -14,7 +14,7 @@ index fae9019..2851d3d 100644
          } else {
              //BBS: normal perimeter
              lower_polygons_series = &perimeter_generator.m_lower_polygons_series;
-@@ -1442,8 +1447,63 @@ static void defer_unsupported_loops(const PerimeterGenerator &perimeter_generato
+@@ -1442,8 +1447,78 @@ static void defer_unsupported_loops(const PerimeterGenerator &perimeter_generato
              loop->print_after_infill = true;
  }
  
@@ -27,6 +27,7 @@ index fae9019..2851d3d 100644
 +{
 +    pg.brick_ring       = -1;
 +    pg.brick_width      = 0.f;
++    pg.brick_width_delta = 0.f;
 +    pg.brick_mm3_per_mm = 0.;
 +    if (pg.config->brick_wall_mode.value == BrickWallMode::bwmNone)
 +        return;
@@ -58,7 +59,15 @@ index fae9019..2851d3d 100644
 +    if (keep_rings <= 0) {
 +        // Original behaviour: the outer wall itself is the alternating ring.
 +        const float h = pg.ext_perimeter_flow.height();
-+        pg.ext_perimeter_flow = pg.ext_perimeter_flow.with_width(clamp_width(pg.ext_perimeter_flow.width() * factor, h));
++        const float nominal_width = pg.ext_perimeter_flow.width();
++        const float brick_width   = clamp_width(nominal_width * factor, h);
++        if (std::abs(brick_width - nominal_width) < 1e-5f)
++            return;
++        pg.brick_width       = brick_width;
++        pg.brick_width_delta = brick_width - nominal_width;
++        pg.brick_flow        = pg.ext_perimeter_flow.with_width(brick_width);
++        pg.brick_mm3_per_mm  = pg.brick_flow.mm3_per_mm();
++        pg.ext_perimeter_flow = pg.brick_flow;
 +        pg.brick_ring = 0;
 +        return;
 +    }
@@ -67,6 +76,12 @@ index fae9019..2851d3d 100644
 +    // nominal width and the sideways shift starts at ring index `keep_rings`.
 +    const float h       = pg.perimeter_flow.height();
 +    pg.brick_width      = clamp_width(pg.perimeter_flow.width() * factor, h);
++    // Half mode restores the nominal width on every other layer. Leave those
++    // layers on the untouched upstream path instead of rebuilding equivalent
++    // walls through a special pass (which can perturb Arachne's bead layout).
++    if (std::abs(pg.brick_width - pg.perimeter_flow.width()) < 1e-5f)
++        return;
++    pg.brick_width_delta = pg.brick_width - pg.perimeter_flow.width();
 +    pg.brick_flow       = pg.perimeter_flow.with_width(pg.brick_width);
 +    pg.brick_mm3_per_mm = pg.brick_flow.mm3_per_mm();
 +    pg.brick_ring       = keep_rings;
@@ -78,7 +93,7 @@ index fae9019..2851d3d 100644
      group_region_by_fuzzify(*this);
  
      // other perimeters
-@@ -1616,6 +1676,10 @@ void PerimeterGenerator::process_classic()
+@@ -1616,6 +1691,10 @@ void PerimeterGenerator::process_classic()
                      //FIXME Is this offset correct if the line width of the inner perimeters differs
                      // from the line width of the infill?
                      coord_t distance = (i == 1) ? ext_perimeter_spacing2 : perimeter_spacing;
@@ -89,7 +104,7 @@ index fae9019..2851d3d 100644
                      //BBS
                      //offsets = this->config->thin_walls ?
                          // This path will ensure, that the perimeters do not overfill, as in
-@@ -2636,6 +2700,7 @@ void bringContoursToFront(std::vector<PerimeterGeneratorArachneExtrusion>& order
+@@ -2636,6 +2715,7 @@ void bringContoursToFront(std::vector<PerimeterGeneratorArachneExtrusion>& order
  // "A framework for adaptive width control of dense contour-parallel toolpaths in fused deposition modeling"
  void PerimeterGenerator::process_arachne()
  {
@@ -97,7 +112,15 @@ index fae9019..2851d3d 100644
      group_region_by_fuzzify(*this);
  
      // other perimeters
-@@ -2724,7 +2789,7 @@ void PerimeterGenerator::process_arachne()
+@@ -2704,6 +2784,7 @@ void PerimeterGenerator::process_arachne()
+ 
+             // Orca: set the topmost layer to be one wall according to the config
+             const bool is_topmost_layer = (this->upper_slices == nullptr) ? true : false;
++            const int configured_loop_number = loop_number;
+             if (is_topmost_layer && loop_number > 0 && only_one_wall_top)
+                 loop_number = 0;
+         
+@@ -2724,7 +2805,7 @@ void PerimeterGenerator::process_arachne()
              //PS: One wall top surface for Arachne
              ExPolygons top_expolygons;
              // Calculate how many inner loops remain when TopSurfaces is selected.
@@ -106,7 +129,7 @@ index fae9019..2851d3d 100644
  
              // Set one perimeter when TopSurfaces is selected.
              if (only_one_wall_top && loop_number > 0)
-@@ -2733,10 +2798,41 @@ void PerimeterGenerator::process_arachne()
+@@ -2733,10 +2814,102 @@ void PerimeterGenerator::process_arachne()
              Arachne::WallToolPathsParams input_params_tmp = input_params;
          
              Polygons   last_p = to_polygons(last);
@@ -114,35 +137,96 @@ index fae9019..2851d3d 100644
 -                                                   wall_0_inset, layer_height, input_params_tmp);
 -            std::vector<Arachne::VariableWidthLines>   perimeters = wallToolPaths.getToolPaths();
 -            ExPolygons  infill_contour = union_ex(wallToolPaths.getInnerContour());
-+            std::vector<Arachne::VariableWidthLines>   perimeters;
-+            ExPolygons  infill_contour;
-+            if (this->brick_ring > 0 && this->brick_ring < loop_number + 1) {
-+                // Brick bite: generate the outer `brick_ring` rings exactly as before, then let
-+                // the alternating ring start with its own bead width.  Nothing outside that
-+                // ring moves, so the visible outer surface is untouched.
-+                Arachne::WallToolPaths head_paths(last_p, bead_width_0, perimeter_spacing, coord_t(this->brick_ring),
-+                                                  wall_0_inset, layer_height, input_params_tmp);
-+                perimeters = head_paths.getToolPaths();
-+                ExPolygons inner_after_head = union_ex(head_paths.getInnerContour());
++            using ArachneWallSet = std::pair<std::vector<Arachne::VariableWidthLines>, ExPolygons>;
++            // Brick bite for Arachne: work in three passes so Arachne's variable-width
++            // packing cannot move the protected rings or double the brick offset.
++            //   1. Generate the outer `keep` rings with the original parameters (none when
++            //      the brick ring itself is the outermost wall).
++            //   2. Generate the brick ring alone, with the alternating width.
++            //   3. Generate the remaining inner rings at the nominal inner-wall width.
++            //
++            // WallToolPaths keeps a reference to its outline, so every converted
++            // polygon passed below is a named local that outlives its tool paths.
++            // This is also the full-wall generator used by the only-one-wall-top path.
++            auto generate_brick_walls = [&]() -> ArachneWallSet {
++                std::vector<Arachne::VariableWidthLines> brick_walls;
++                ExPolygons brick_fill;
 +                const coord_t brick_spacing = this->brick_flow.scaled_spacing();
-+                // WallToolPaths stores a reference to its outline. Keep the converted
-+                // Polygons alive for the whole lifetime of tail_paths; passing the
-+                // temporary directly left a dangling reference and dropped every
-+                // inner wall and the infill in Arachne mode.
-+                Polygons inner_after_head_outline = to_polygons(inner_after_head);
-+                Arachne::WallToolPaths tail_paths(inner_after_head_outline, brick_spacing, perimeter_spacing,
-+                                                  loop_number + 1 - this->brick_ring, 0, layer_height, input_params_tmp);
-+                auto tail_perimeters = tail_paths.getToolPaths();
-+                for (auto &perimeter : tail_perimeters) {
++                Polygons brick_outline;
++                const float brick_join_inset = std::max(0.f, 0.5f * (this->perimeter_flow.width() - float(unscale<double>(perimeter_spacing))));
++                if (this->brick_ring > 0) {
++                    Arachne::WallToolPaths head_paths(last_p, bead_width_0, perimeter_spacing, coord_t(this->brick_ring),
++                                                      wall_0_inset, layer_height, input_params_tmp);
++                    brick_walls = head_paths.getToolPaths();
++                    ExPolygons inner_after_head = union_ex(head_paths.getInnerContour());
++                    // A single protected outer ring exposes its geometric inner face. A
++                    // following separate Arachne pass overlaps that boundary by the full
++                    // rounded-rectangle overlap, pushing the brick ring ~0.021 mm outward.
++                    // Shrinking that input by half the overlap compensates exactly.
++                    // With two or more protected rings the head's inner contour already
++                    // carries the nominal join spacing, so another correction would move
++                    // the brick ring (and everything inside it) ~0.021 mm too far inward.
++                    ExPolygons brick_start = this->brick_ring == 1
++                        ? offset_ex(inner_after_head, -float(scale_(brick_join_inset)))
++                        : inner_after_head;
++                    brick_outline = to_polygons(brick_start);
++                } else {
++                    // The modified outer flow already describes the brick ring. It is
++                    // the first bead on the model boundary, so no join correction applies.
++                    brick_outline = last_p;
++                }
++                Arachne::WallToolPaths brick_paths(brick_outline, brick_spacing, perimeter_spacing, 1,
++                                                   this->brick_ring == 0 ? wall_0_inset : 0, layer_height, input_params_tmp);
++                auto brick_perimeters = brick_paths.getToolPaths();
++                for (auto &perimeter : brick_perimeters) {
 +                    if (perimeter.empty())
 +                        continue;
 +                    for (auto &el : perimeter)
 +                        el.inset_idx += (size_t) this->brick_ring;
-+                    perimeters.emplace_back(std::move(perimeter));
++                    brick_walls.emplace_back(std::move(perimeter));
 +                }
-+                // The single-wall-on-top pass would regenerate the walls; leave it to this path.
-+                inner_loop_number = -1;
-+                infill_contour = union_ex(tail_paths.getInnerContour());
++
++                // Arachne normally packs every bead against its neighbour. If the brick
++                // ring is narrower/wider that would move the whole inner block by the
++                // full width delta. Brick bite requires every ring from the brick ring
++                // inward to move by half the delta, keeping the brick ring's outside
++                // face fixed. Expanding the contour inside the brick ring by +delta/2
++                // (shrinking it for a narrower ring) supplies exactly that compensation
++                // before Arachne lays out the ordinary inner walls.
++                const float half_width_delta = 0.5f * this->brick_width_delta;
++                // When brick_ring == 0 the brick wall is the first bead of its own
++                // pass. Its following inner pass needs the same half-overlap join
++                // correction as well; otherwise the split-pass baseline drifts ~0.021 mm.
++                const float brick_interior_delta = half_width_delta - (this->brick_ring == 0 ? brick_join_inset : 0.f);
++                // Clipper offsets operate in Slic3r's scaled internal units.
++                ExPolygons brick_interior = offset_ex(union_ex(brick_paths.getInnerContour()), float(scale_(brick_interior_delta)));
++                const int remaining_rings = configured_loop_number + 1 - this->brick_ring - 1;
++                if (remaining_rings > 0) {
++                    Polygons brick_interior_outline = to_polygons(brick_interior);
++                    Arachne::WallToolPaths inner_paths(brick_interior_outline, perimeter_spacing, perimeter_spacing,
++                                                       remaining_rings, 0, layer_height, input_params_tmp);
++                    auto inner_perimeters = inner_paths.getToolPaths();
++                    for (auto &perimeter : inner_perimeters) {
++                        if (perimeter.empty())
++                            continue;
++                        for (auto &el : perimeter)
++                            el.inset_idx += (size_t) this->brick_ring + 1;
++                        brick_walls.emplace_back(std::move(perimeter));
++                    }
++                    brick_fill = union_ex(inner_paths.getInnerContour());
++                } else {
++                    brick_fill = brick_interior;
++                }
++                return {std::move(brick_walls), std::move(brick_fill)};
++            };
++            const bool brick_applicable = this->brick_ring >= 0 && this->brick_ring < configured_loop_number + 1;
++            std::vector<Arachne::VariableWidthLines>   perimeters;
++            ExPolygons  infill_contour;
++            if (brick_applicable && inner_loop_number < 0 &&
++                !(only_one_wall_top && is_topmost_layer && configured_loop_number > 0)) {
++                ArachneWallSet brick_result = generate_brick_walls();
++                perimeters     = std::move(brick_result.first);
++                infill_contour = std::move(brick_result.second);
 +            } else {
 +                Arachne::WallToolPaths wallToolPaths(last_p, bead_width_0, perimeter_spacing, coord_t(loop_number + 1),
 +                                                       wall_0_inset, layer_height, input_params_tmp);
@@ -152,11 +236,64 @@ index fae9019..2851d3d 100644
  
              // Check if there are some remaining perimeters to generate (the number of perimeters
              // is greater than one together with enabled the single perimeter on top surface feature).
+@@ -2794,6 +2967,13 @@ void PerimeterGenerator::process_arachne()
+                 auto generate_full_perimeters = [&]() {
+                     if (full_perimeters_generated)
+                         return;
++                    if (brick_applicable) {
++                        ArachneWallSet brick_result = generate_brick_walls();
++                        full_perimeters    = std::move(brick_result.first);
++                        full_inner_contour = to_polygons(brick_result.second);
++                        full_perimeters_generated = true;
++                        return;
++                    }
+                     Arachne::WallToolPaths full_tool_paths(last_p, bead_width_0, perimeter_spacing, coord_t(inner_loop_number + 2), wall_0_inset, layer_height, input_params_tmp);
+                     full_perimeters           = full_tool_paths.getToolPaths();
+                     full_inner_contour        = full_tool_paths.getInnerContour();
+@@ -2837,6 +3017,26 @@ void PerimeterGenerator::process_arachne()
+                                                                               wall_0_inset));
+                     Arachne::WallToolPaths inner_wall_tool_paths(inner_region, perimeter_spacing, perimeter_spacing, coord_t(inner_loop_number + 1), 0, layer_height, input_params_tmp);
+                     std::vector<Arachne::VariableWidthLines> inner_perimeters = inner_wall_tool_paths.getToolPaths();
++                    ExPolygons brick_top_infill;
++                    if (brick_applicable) {
++                        // Use the brick-aware rings from the full generation. Drop the
++                        // protected outer ring already held by `perimeters` and restore
++                        // the inner-only zero-based numbering expected by the clipping
++                        // and wall-order helpers below.
++                        ArachneWallSet brick_result = generate_brick_walls();
++                        brick_top_infill = std::move(brick_result.second);
++                        inner_perimeters.clear();
++                        for (Arachne::VariableWidthLines &wall_set : brick_result.first) {
++                            bool inner_wall = false;
++                            for (const Arachne::ExtrusionLine &el : wall_set)
++                                inner_wall = inner_wall || el.inset_idx > 0;
++                            if (!inner_wall)
++                                continue;
++                            for (Arachne::ExtrusionLine &el : wall_set)
++                                --el.inset_idx;
++                            inner_perimeters.emplace_back(std::move(wall_set));
++                        }
++                    }
+ 
+                     if (clip_walls_over_top) {
+                         Polygons kept_over_top;
+@@ -2859,7 +3059,10 @@ void PerimeterGenerator::process_arachne()
+                                                       perimeter_spacing);
+ 
+                     perimeters.insert(perimeters.end(), inner_perimeters.begin(), inner_perimeters.end());
+-                    infill_contour = union_ex(top_expolygons, inner_wall_tool_paths.getInnerContour());
++                    if (brick_applicable)
++                        infill_contour = union_ex(top_expolygons, to_polygons(brick_top_infill));
++                    else
++                        infill_contour = union_ex(top_expolygons, inner_wall_tool_paths.getInnerContour());
+                 } else {
+                     // There is no top surface ExPolygon, so use the walls generated like when the single perimeter
+                     // feature is disabled.
 diff --git a/src/libslic3r/PerimeterGenerator.hpp b/src/libslic3r/PerimeterGenerator.hpp
-index 0dcc510..a74fc88 100644
+index 0dcc510..023708a 100644
 --- a/src/libslic3r/PerimeterGenerator.hpp
 +++ b/src/libslic3r/PerimeterGenerator.hpp
-@@ -111,6 +111,12 @@ public:
+@@ -111,6 +111,14 @@ public:
      std::vector<Polygons>       m_lower_polygons_series;
      std::vector<Polygons>       m_external_lower_polygons_series;
      std::vector<Polygons>       m_smaller_external_lower_polygons_series;
@@ -164,6 +301,8 @@ index 0dcc510..a74fc88 100644
 +    // -1 = disabled, 0 = the outer wall itself, N > 0 = the N-th inner ring.
 +    int                         brick_ring = -1;
 +    float                       brick_width = 0.f;
++    // Signed difference between the brick ring width and that ring's nominal width.
++    float                       brick_width_delta = 0.f;
 +    Flow                        brick_flow;
 +    double                      brick_mm3_per_mm = 0.;
  
